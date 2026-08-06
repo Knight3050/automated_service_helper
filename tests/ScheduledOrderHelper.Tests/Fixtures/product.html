@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>商品页契约夹具</title>
+</head>
+<body data-product-id="1046554919824">
+  <h1 data-title>测试预约商品</h1>
+  <div data-price>¥299.00</div>
+  <div data-sale-time>2026-08-08 10:00 开售</div>
+  <section aria-label="颜色选择">
+    <button data-sku-id="sku-red" aria-checked="true">红色</button>
+    <button data-sku-id="sku-blue" aria-disabled="true">蓝色</button>
+  </section>
+  <pre id="result" aria-label="解析结果"></pre>
+  <script>
+    fetch('/src/ScheduledOrderHelper.App/Browser/Scripts/product-page.js')
+      .then(response => response.text())
+      .then(script => {
+        const result = (0, eval)(script);
+        document.getElementById('result').textContent = JSON.stringify(result, null, 2);
+      });
+  </script>
+</body>
+</html>

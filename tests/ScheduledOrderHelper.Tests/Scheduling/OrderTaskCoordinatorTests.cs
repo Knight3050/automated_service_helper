@@ -80,6 +80,39 @@ public sealed class OrderTaskCoordinatorTests
         }
     }
 
+    [Fact]
+    public async Task RunAsync_RecoveredVerifyingTask_ChecksOrdersWithoutSubmittingAgain()
+    {
+        var scheduledAt = new DateTimeOffset(2026, 8, 8, 2, 0, 0, TimeSpan.Zero);
+        var task = CreateTask(scheduledAt);
+        task.SetOrderBaseline([]);
+        task.TransitionTo(OrderTaskStatus.Verifying);
+        var browser = new FakeBrowserSession([], [[Candidate("new-1", scheduledAt.AddSeconds(1))]]);
+        var notifications = new FakeNotificationService();
+        var directory = Directory.CreateTempSubdirectory("coordinator-tests-");
+        try
+        {
+            var repository = new JsonTaskRepository(Path.Combine(directory.FullName, "tasks.json"));
+            await repository.SaveAsync(task, CancellationToken.None);
+            var coordinator = new OrderTaskCoordinator(
+                repository,
+                browser,
+                new FakeClock(scheduledAt.AddSeconds(2)),
+                new RetryPolicy(new Random(7)),
+                notifications);
+
+            var result = await coordinator.RunAsync(task.Id, CancellationToken.None);
+
+            Assert.Equal(0, browser.SubmitCalls);
+            Assert.Equal(OrderTaskStatus.Succeeded, result.Status);
+            Assert.Equal("new-1", result.VerifiedOrderId);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     private static PendingOrder Candidate(string id, DateTimeOffset createdAt) => new(
         id,
         "1046554919824",

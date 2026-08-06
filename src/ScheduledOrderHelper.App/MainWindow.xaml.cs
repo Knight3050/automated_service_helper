@@ -15,10 +15,12 @@ public partial class MainWindow : Window
 {
     private static readonly Uri TaobaoHomeUri = new("https://www.taobao.com/");
     private readonly ITaskRepository _repository;
+    private readonly IClock _clock;
     private readonly MainWindowViewModel _viewModel;
     private readonly WebView2BrowserSession _browser;
     private readonly OrderTaskCoordinator _coordinator;
     private readonly TrayIconService _trayIcon;
+    private readonly PowerModeMonitor _powerModeMonitor;
     private OrderTask? _activeTask;
     private CancellationTokenSource? _taskCancellation;
     private bool _allowExit;
@@ -27,18 +29,19 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         var paths = AppPaths.CreateDefault();
-        var clock = new SystemClock();
+        _clock = new SystemClock();
         _repository = new JsonTaskRepository(paths.TaskStoreFile);
-        _viewModel = new MainWindowViewModel(clock);
+        _viewModel = new MainWindowViewModel(_clock);
         _browser = new WebView2BrowserSession(BrowserView, paths.WebView2DataDirectory);
         var notifications = new DesktopNotificationService(new WpfAlertPresenter(this));
         _coordinator = new OrderTaskCoordinator(
             _repository,
             _browser,
-            clock,
+            _clock,
             new RetryPolicy(Random.Shared),
             notifications);
         _trayIcon = new TrayIconService(ShowFromTray, ShowTaskStatus, RequestExit);
+        _powerModeMonitor = new PowerModeMonitor(OnSystemResume);
         DataContext = _viewModel;
         Loaded += MainWindow_Loaded;
         Closing += MainWindow_Closing;
@@ -57,10 +60,7 @@ public partial class MainWindow : Window
 
             await _browser.InitializeAsync(CancellationToken.None);
             await _browser.NavigateAsync(TaobaoHomeUri, CancellationToken.None);
-            if (_activeTask is not null && _activeTask.ScheduledAt > DateTimeOffset.Now)
-            {
-                StartTask(_activeTask);
-            }
+            await RecoverActiveTaskAsync();
         }
         catch (WebViewRuntimeMissingException)
         {
@@ -159,6 +159,46 @@ public partial class MainWindow : Window
         _ = RunTaskAsync(task, _taskCancellation.Token);
     }
 
+    private async Task RecoverActiveTaskAsync()
+    {
+        if (_activeTask is null || _taskCancellation is { IsCancellationRequested: false })
+        {
+            return;
+        }
+
+        switch (RecoveryPolicy.Decide(_activeTask, _clock.UtcNow))
+        {
+            case RecoveryDecision.ResumeScheduled:
+                _viewModel.StatusText = "已恢复尚未到时的任务。";
+                StartTask(_activeTask);
+                break;
+            case RecoveryDecision.VerifyBeforeResume:
+                _viewModel.StatusText = "检测到未完成的提交状态，正在先核验待付款订单。";
+                StartTask(_activeTask);
+                break;
+            case RecoveryDecision.AskToRunNow:
+                var choice = System.Windows.MessageBox.Show(
+                    "任务的计划时间已经错过。是否立即执行？程序不会自动补单。",
+                    "错过计划时间",
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Question);
+                if (choice == MessageBoxResult.Yes)
+                {
+                    StartTask(_activeTask);
+                }
+                else
+                {
+                    _viewModel.StatusText = "任务尚未执行。你可以取消任务，或重新启动程序后选择立即执行。";
+                }
+                break;
+            case RecoveryDecision.IgnoreTerminal:
+                _viewModel.HasActiveTask = false;
+                break;
+        }
+
+        await Task.CompletedTask;
+    }
+
     private async Task RunTaskAsync(OrderTask task, CancellationToken cancellationToken)
     {
         try
@@ -213,6 +253,15 @@ public partial class MainWindow : Window
         });
     }
 
+    private void OnSystemResume()
+    {
+        _ = Dispatcher.InvokeAsync(async () =>
+        {
+            _viewModel.StatusText = "电脑已从睡眠恢复，正在检查任务状态。";
+            await RecoverActiveTaskAsync();
+        });
+    }
+
     private void ShowTaskStatus()
     {
         ShowFromTray();
@@ -240,6 +289,7 @@ public partial class MainWindow : Window
 
             _allowExit = true;
             _taskCancellation?.Cancel();
+            _powerModeMonitor.Dispose();
             _trayIcon.Dispose();
             System.Windows.Application.Current.Shutdown();
         });

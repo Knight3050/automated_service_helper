@@ -51,6 +51,11 @@ public sealed class OrderTaskCoordinator
                 return task;
             }
 
+            if (task.Status is OrderTaskStatus.Submitting or OrderTaskStatus.Verifying)
+            {
+                return await VerifyRecoveredSubmissionAsync(task, cancellationToken);
+            }
+
             await WaitUntilAsync(task.ScheduledAt.AddMinutes(-2), cancellationToken);
             Transition(task, TaskEvent.BeginPreflight);
             await SaveAsync(task, cancellationToken);
@@ -259,6 +264,72 @@ public sealed class OrderTaskCoordinator
         Transition(task, TaskEvent.SoldOut);
         await SaveAsync(task, cancellationToken);
         await _notifications.ShowFinalFailureAsync(task, "目标 SKU 已售罄或商品已下架。", cancellationToken);
+        return task;
+    }
+
+    private async Task<OrderTask> VerifyRecoveredSubmissionAsync(
+        OrderTask task,
+        CancellationToken cancellationToken)
+    {
+        if (task.Status == OrderTaskStatus.Submitting)
+        {
+            task.TransitionTo(OrderTaskStatus.Verifying);
+            await SaveAsync(task, cancellationToken);
+        }
+
+        while (_clock.UtcNow < task.Deadline)
+        {
+            var currentOrders = await ReadPendingOrdersAsync(cancellationToken);
+            if (currentOrders.Ok)
+            {
+                var match = OrderMatcher.Match(
+                    new OrderSnapshot(task.BaselineOrderIds),
+                    currentOrders.Data!,
+                    task);
+                if (match.Kind == OrderMatchKind.UniqueMatch)
+                {
+                    task.MarkSucceeded(match.Order!.OrderId, _clock.UtcNow);
+                    await SaveAsync(task, cancellationToken);
+                    await _notifications.ShowSuccessAsync(task, cancellationToken);
+                    return task;
+                }
+
+                if (match.Kind == OrderMatchKind.Ambiguous)
+                {
+                    return await NeedsUserActionAsync(task, "恢复核验发现多笔可能匹配的待付款订单。", cancellationToken);
+                }
+            }
+            else if (RequiresUser(currentOrders.Error!.Kind))
+            {
+                return await NeedsUserActionAsync(task, currentOrders.Error.Message, cancellationToken);
+            }
+
+            await _clock.DelayAsync(TimeSpan.FromSeconds(1), cancellationToken);
+        }
+
+        var finalOrders = await ReadPendingOrdersAsync(cancellationToken);
+        if (finalOrders.Ok)
+        {
+            var finalMatch = OrderMatcher.Match(
+                new OrderSnapshot(task.BaselineOrderIds),
+                finalOrders.Data!,
+                task);
+            if (finalMatch.Kind == OrderMatchKind.UniqueMatch)
+            {
+                task.MarkSucceeded(finalMatch.Order!.OrderId, _clock.UtcNow);
+                await SaveAsync(task, cancellationToken);
+                await _notifications.ShowSuccessAsync(task, cancellationToken);
+                return task;
+            }
+            if (finalMatch.Kind == OrderMatchKind.Ambiguous)
+            {
+                return await NeedsUserActionAsync(task, "最终恢复核验发现多笔可能匹配的待付款订单。", cancellationToken);
+            }
+        }
+
+        Transition(task, TaskEvent.DeadlineReached);
+        await SaveAsync(task, cancellationToken);
+        await _notifications.ShowFinalFailureAsync(task, "十分钟执行窗口已结束。", cancellationToken);
         return task;
     }
 

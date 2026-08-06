@@ -43,6 +43,8 @@ public sealed class OrderTask
 
     public int AttemptCount { get; private set; }
 
+    public bool IsTerminal => TerminalStatuses.Contains(Status);
+
     public static OrderTask Create(
         string productUrl,
         string productId,
@@ -64,6 +66,38 @@ public sealed class OrderTask
             ScheduledAt = scheduledAt,
             Deadline = scheduledAt.AddMinutes(10),
             Status = OrderTaskStatus.Scheduled
+        };
+
+    internal static OrderTask Restore(
+        Guid id,
+        string productUrl,
+        string productId,
+        string skuId,
+        string skuText,
+        int quantity,
+        decimal maximumAmount,
+        string addressSummary,
+        DateTimeOffset scheduledAt,
+        DateTimeOffset deadline,
+        OrderTaskStatus status,
+        string? verifiedOrderId,
+        DateTimeOffset? verifiedAt,
+        int attemptCount) => new()
+        {
+            Id = id,
+            ProductUrl = productUrl,
+            ProductId = productId,
+            SkuId = skuId,
+            SkuText = skuText,
+            Quantity = quantity,
+            MaximumAmount = maximumAmount,
+            AddressSummary = addressSummary,
+            ScheduledAt = scheduledAt,
+            Deadline = deadline,
+            Status = status,
+            VerifiedOrderId = verifiedOrderId,
+            VerifiedAt = verifiedAt,
+            AttemptCount = attemptCount
         };
 
     public void BeginPreflight()

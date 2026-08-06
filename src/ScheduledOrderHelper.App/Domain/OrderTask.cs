@@ -133,6 +133,12 @@ public sealed class OrderTask
         AttemptCount++;
     }
 
+    public void Cancel()
+    {
+        EnsureNotTerminal();
+        Status = OrderTaskStatus.Cancelled;
+    }
+
     internal void TransitionTo(OrderTaskStatus nextStatus)
     {
         EnsureNotTerminal();

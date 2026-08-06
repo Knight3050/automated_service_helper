@@ -29,6 +29,17 @@ public sealed class OrderTaskTests
         Assert.Equal("order-123", task.VerifiedOrderId);
     }
 
+    [Fact]
+    public void Cancel_ScheduledTask_MakesItTerminal()
+    {
+        var task = CreateTask(new DateTimeOffset(2026, 8, 8, 10, 0, 0, TimeSpan.FromHours(8)));
+
+        task.Cancel();
+
+        Assert.Equal(OrderTaskStatus.Cancelled, task.Status);
+        Assert.True(task.IsTerminal);
+    }
+
     private static OrderTask CreateTask(DateTimeOffset scheduledAt) => OrderTask.Create(
         "https://detail.tmall.com/item.htm?id=1046554919824",
         "1046554919824",

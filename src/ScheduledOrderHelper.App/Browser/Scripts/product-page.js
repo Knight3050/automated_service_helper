@@ -41,12 +41,16 @@
           /disabled|sold.?out|售罄|无货/i.test(`${classText} ${text}`),
         selected: element.getAttribute("aria-checked") === "true" ||
           element.getAttribute("aria-selected") === "true" ||
-          /selected|active/i.test(classText)
+          /selected|active/i.test(classText),
+        element
       };
     }).filter(option => option.id && option.text);
     const pageText = normalizeText(document.body?.innerText);
     const explicitProductId = document.body?.dataset.productId || null;
 
+    const buyButtons = uniqueElements("button, [role='button'], [data-buy-now]")
+      .filter(element => /^(立即购买|马上抢|立即抢购)$/.test(normalizeText(element.textContent)) || element.hasAttribute("data-buy-now"));
+    const quantityInputs = uniqueElements("input[type='number'], input[name*='quantity'], input[name*='amount']");
     return {
       url: window.location.href,
       productId: explicitProductId,
@@ -55,6 +59,9 @@
       saleTimeText: timeValues.length === 1 ? timeValues[0] : "",
       soldOutText: /已售罄|暂时缺货|商品已下架/.test(pageText) ? pageText : "",
       skuOptions,
+      buyButtonCount: buyButtons.length,
+      buyButton: buyButtons.length === 1 ? buyButtons[0] : null,
+      quantityInput: quantityInputs.length === 1 ? quantityInputs[0] : null,
       ambiguous: titleValues.length > 1 || priceValues.length > 1 || timeValues.length > 1
     };
   };
@@ -75,12 +82,56 @@
       id: String(option.id || ""),
       text: normalizeText(option.text),
       disabled: option.disabled === true,
-      selected: option.selected === true
+      selected: option.selected === true,
+      element: option.element || null
     })).filter(option => option.id && option.text);
     const duplicateSku = new Set(skuOptions.map(option => `${option.id}\u0000${option.text}`)).size !== skuOptions.length;
     const saleTimeText = normalizeText(source.saleTimeText);
     const soldOut = /已售罄|暂时缺货|商品已下架/.test(normalizeText(source.soldOutText)) ||
       (skuOptions.length > 0 && skuOptions.every(option => option.disabled));
+
+    if (input?.action === "beginPurchase") {
+      const task = input.task || {};
+      const candidates = skuOptions.filter(option =>
+        option.id === String(task.skuId || "") && option.text === normalizeText(task.skuText));
+      const quantity = Number(task.quantity);
+      if (String(task.productId || "") !== productId ||
+          candidates.length !== 1 ||
+          candidates[0].disabled ||
+          !Number.isInteger(quantity) ||
+          quantity < 1 ||
+          soldOut ||
+          Number(source.buyButtonCount) !== 1 ||
+          window.__scheduledOrderPurchaseConsumed === true) {
+        return {
+          ok: false,
+          data: null,
+          error: { kind: "ambiguous", message: "无法唯一确认商品、SKU、数量和立即购买按钮。" }
+        };
+      }
+
+      const chosen = candidates[0];
+      if (!chosen.selected && chosen.element) chosen.element.click();
+      if (source.quantityInput) {
+        source.quantityInput.value = String(quantity);
+        source.quantityInput.dispatchEvent(new Event("input", { bubbles: true }));
+        source.quantityInput.dispatchEvent(new Event("change", { bubbles: true }));
+      } else if (quantity !== 1) {
+        return {
+          ok: false,
+          data: null,
+          error: { kind: "ambiguous", message: "无法确认商品数量输入框。" }
+        };
+      }
+
+      window.__scheduledOrderPurchaseConsumed = true;
+      if (source.buyButton) source.buyButton.click();
+      return {
+        ok: true,
+        data: { clicked: true, selectedSkuId: chosen.id, quantity },
+        error: null
+      };
+    }
 
     return {
       ok: true,
@@ -89,7 +140,7 @@
         title: normalizeText(source.title),
         price: parseMoney(source.priceText),
         soldOut,
-        skuOptions,
+        skuOptions: skuOptions.map(({ element, ...option }) => option),
         selectedSkuId: skuOptions.find(option => option.selected)?.id || null,
         saleTimeText: saleTimeText || null,
         parsedSaleTime: saleTimeText ? parseSaleTime(saleTimeText) : null,

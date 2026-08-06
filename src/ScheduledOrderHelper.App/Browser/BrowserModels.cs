@@ -31,6 +31,8 @@ public sealed record SkuOption(string Id, string Text, bool Disabled, bool Selec
 
 public sealed record LoginState(bool LoggedIn);
 
+public sealed record PurchaseStartResult(bool Clicked, string SelectedSkuId, int Quantity);
+
 public sealed class ProductPageState
 {
     public required string ProductId { get; init; }

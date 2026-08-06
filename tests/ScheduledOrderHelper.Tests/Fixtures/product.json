@@ -4,6 +4,7 @@
   "priceText": "¥299.00",
   "saleTimeText": "2026-08-08 10:00 开售",
   "soldOutText": "",
+  "buyButtonCount": 1,
   "skuOptions": [
     {
       "id": "sku-red",

@@ -1,0 +1,9 @@
+{
+  "action": "beginPurchase",
+  "task": {
+    "productId": "1046554919824",
+    "skuId": "sku-red",
+    "skuText": "红色",
+    "quantity": 1
+  }
+}

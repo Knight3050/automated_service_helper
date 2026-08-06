@@ -8,6 +8,10 @@ namespace ScheduledOrderHelper.App.Browser;
 
 public sealed class WebView2BrowserSession : IBrowserSession
 {
+    private static readonly JsonSerializerOptions InputJsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+    };
     private readonly WebView2 _webView;
     private readonly string _userDataDirectory;
 
@@ -100,6 +104,13 @@ public sealed class WebView2BrowserSession : IBrowserSession
     public Task<PageResult<ProductPageState>> ReadProductAsync(CancellationToken cancellationToken) =>
         ExecuteEmbeddedAsync<ProductPageState>("product-page.js", null, cancellationToken);
 
+    public Task<PageResult<PurchaseStartResult>> BeginPurchaseAsync(
+        OrderTask task,
+        CancellationToken cancellationToken) => ExecuteEmbeddedAsync<PurchaseStartResult>(
+            "product-page.js",
+            new { action = "beginPurchase", task },
+            cancellationToken);
+
     public Task<PageResult<CheckoutState>> PrepareCheckoutAsync(
         OrderTask task,
         CancellationToken cancellationToken) => ExecuteEmbeddedAsync<CheckoutState>(
@@ -125,7 +136,7 @@ public sealed class WebView2BrowserSession : IBrowserSession
         CancellationToken cancellationToken) => OnUiThreadAsync(async () =>
     {
         var script = PageScriptRunner.LoadEmbeddedScript(fileName);
-        var inputJson = JsonSerializer.Serialize(input);
+        var inputJson = JsonSerializer.Serialize(input, InputJsonOptions);
         return await PageScriptRunner.ExecuteAsync<T>(
             _webView,
             $"window.__scheduledOrderInput = {inputJson};\n{script}",

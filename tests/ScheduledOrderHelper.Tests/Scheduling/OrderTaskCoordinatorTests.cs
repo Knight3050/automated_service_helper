@@ -1,0 +1,101 @@
+using ScheduledOrderHelper.App.Browser;
+using ScheduledOrderHelper.App.Domain;
+using ScheduledOrderHelper.App.Scheduling;
+using ScheduledOrderHelper.App.Storage;
+using ScheduledOrderHelper.Tests.Fakes;
+
+namespace ScheduledOrderHelper.Tests.Scheduling;
+
+public sealed class OrderTaskCoordinatorTests
+{
+    [Fact]
+    public async Task RunAsync_ExplicitFailureWithoutOrder_AllowsOneLaterSubmitThatSucceeds()
+    {
+        var now = new DateTimeOffset(2026, 8, 8, 2, 0, 0, TimeSpan.Zero);
+        var task = CreateTask(now);
+        var candidate = Candidate("new-1", task.ScheduledAt.AddSeconds(1));
+        var browser = new FakeBrowserSession(
+            [
+                new SubmitResult(false, true, PageFailureKind.Network, "busy"),
+                new SubmitResult(true, false, PageFailureKind.None, "accepted")
+            ],
+            [[], [], [candidate]]);
+        var notifications = new FakeNotificationService();
+        var clock = new FakeClock(now);
+        var directory = Directory.CreateTempSubdirectory("coordinator-tests-");
+        try
+        {
+            var repository = new JsonTaskRepository(Path.Combine(directory.FullName, "tasks.json"));
+            await repository.SaveAsync(task, CancellationToken.None);
+            var coordinator = new OrderTaskCoordinator(
+                repository,
+                browser,
+                clock,
+                new RetryPolicy(new Random(7)),
+                notifications);
+
+            var result = await coordinator.RunAsync(task.Id, CancellationToken.None);
+
+            Assert.Equal(2, browser.SubmitCalls);
+            Assert.Equal(OrderTaskStatus.Succeeded, result.Status);
+            Assert.Equal("new-1", result.VerifiedOrderId);
+            Assert.Equal(1, notifications.SuccessCount);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task RunAsync_AcceptedButOrderUnknown_DoesNotSubmitAgainBeforeTimeout()
+    {
+        var now = new DateTimeOffset(2026, 8, 8, 2, 10, 0, TimeSpan.Zero);
+        var task = CreateTask(now.AddMinutes(-9).AddSeconds(-59));
+        var browser = new FakeBrowserSession(
+            [new SubmitResult(true, false, PageFailureKind.None, "accepted")],
+            [[], [], []]);
+        var notifications = new FakeNotificationService();
+        var directory = Directory.CreateTempSubdirectory("coordinator-tests-");
+        try
+        {
+            var repository = new JsonTaskRepository(Path.Combine(directory.FullName, "tasks.json"));
+            await repository.SaveAsync(task, CancellationToken.None);
+            var coordinator = new OrderTaskCoordinator(
+                repository,
+                browser,
+                new FakeClock(now),
+                new RetryPolicy(new Random(7)),
+                notifications);
+
+            var result = await coordinator.RunAsync(task.Id, CancellationToken.None);
+
+            Assert.Equal(1, browser.SubmitCalls);
+            Assert.Equal(OrderTaskStatus.TimedOut, result.Status);
+            Assert.Equal(1, notifications.FinalFailureCount);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    private static PendingOrder Candidate(string id, DateTimeOffset createdAt) => new(
+        id,
+        "1046554919824",
+        "sku-red",
+        "红色",
+        1,
+        299m,
+        createdAt);
+
+    private static OrderTask CreateTask(DateTimeOffset scheduledAt) => OrderTask.Create(
+        "https://detail.tmall.com/item.htm?id=1046554919824",
+        "1046554919824",
+        "sku-red",
+        "红色",
+        1,
+        299m,
+        "上海市***路",
+        scheduledAt);
+}

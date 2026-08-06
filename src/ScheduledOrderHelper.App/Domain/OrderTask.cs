@@ -43,6 +43,9 @@ public sealed class OrderTask
 
     public int AttemptCount { get; private set; }
 
+    public IReadOnlySet<string> BaselineOrderIds { get; private set; } =
+        new HashSet<string>(StringComparer.Ordinal);
+
     public bool IsTerminal => TerminalStatuses.Contains(Status);
 
     public static OrderTask Create(
@@ -82,7 +85,8 @@ public sealed class OrderTask
         OrderTaskStatus status,
         string? verifiedOrderId,
         DateTimeOffset? verifiedAt,
-        int attemptCount) => new()
+        int attemptCount,
+        IEnumerable<string>? baselineOrderIds) => new()
         {
             Id = id,
             ProductUrl = productUrl,
@@ -97,7 +101,10 @@ public sealed class OrderTask
             Status = status,
             VerifiedOrderId = verifiedOrderId,
             VerifiedAt = verifiedAt,
-            AttemptCount = attemptCount
+            AttemptCount = attemptCount,
+            BaselineOrderIds = baselineOrderIds is null
+                ? new HashSet<string>(StringComparer.Ordinal)
+                : new HashSet<string>(baselineOrderIds, StringComparer.Ordinal)
         };
 
     public void BeginPreflight()
@@ -112,6 +119,24 @@ public sealed class OrderTask
         VerifiedOrderId = orderId;
         VerifiedAt = verifiedAt;
         Status = OrderTaskStatus.Succeeded;
+    }
+
+    public void SetOrderBaseline(IEnumerable<string> orderIds)
+    {
+        EnsureNotTerminal();
+        BaselineOrderIds = new HashSet<string>(orderIds, StringComparer.Ordinal);
+    }
+
+    public void IncrementAttempt()
+    {
+        EnsureNotTerminal();
+        AttemptCount++;
+    }
+
+    internal void TransitionTo(OrderTaskStatus nextStatus)
+    {
+        EnsureNotTerminal();
+        Status = nextStatus;
     }
 
     private void EnsureNotTerminal()

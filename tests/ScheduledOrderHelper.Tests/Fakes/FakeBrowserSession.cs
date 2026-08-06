@@ -1,0 +1,78 @@
+using ScheduledOrderHelper.App.Browser;
+using ScheduledOrderHelper.App.Domain;
+
+namespace ScheduledOrderHelper.Tests.Fakes;
+
+internal sealed class FakeBrowserSession : IBrowserSession
+{
+    private readonly Queue<SubmitResult> _submits;
+    private readonly Queue<IReadOnlyList<PendingOrder>> _orders;
+    private IReadOnlyList<PendingOrder> _lastOrders = [];
+
+    public FakeBrowserSession(
+        IEnumerable<SubmitResult> submits,
+        IEnumerable<IReadOnlyList<PendingOrder>> orders)
+    {
+        _submits = new Queue<SubmitResult>(submits);
+        _orders = new Queue<IReadOnlyList<PendingOrder>>(orders);
+    }
+
+    public int SubmitCalls { get; private set; }
+
+    public Task InitializeAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task NavigateAsync(Uri uri, CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task<bool> IsLoggedInAsync(CancellationToken cancellationToken) => Task.FromResult(true);
+
+    public Task<PageResult<ProductPageState>> ReadProductAsync(CancellationToken cancellationToken) =>
+        Task.FromResult(PageResult<ProductPageState>.Success(new ProductPageState
+        {
+            ProductId = "1046554919824",
+            Title = "测试商品",
+            Price = 299m,
+            SoldOut = false,
+            SkuOptions = [new SkuOption("sku-red", "红色", Disabled: false, Selected: true)],
+            SelectedSkuId = "sku-red",
+            Ambiguous = false
+        }));
+
+    public Task<PageResult<PurchaseStartResult>> BeginPurchaseAsync(
+        OrderTask task,
+        CancellationToken cancellationToken) => Task.FromResult(
+            PageResult<PurchaseStartResult>.Success(new PurchaseStartResult(true, task.SkuId, task.Quantity)));
+
+    public Task<PageResult<CheckoutState>> PrepareCheckoutAsync(
+        OrderTask task,
+        CancellationToken cancellationToken) => Task.FromResult(
+            PageResult<CheckoutState>.Success(new CheckoutState
+            {
+                ProductId = task.ProductId,
+                SkuText = task.SkuText,
+                Quantity = task.Quantity,
+                Amount = 299m,
+                AddressSummary = task.AddressSummary,
+                CanSubmit = true,
+                Ambiguous = false
+            }));
+
+    public Task<PageResult<SubmitResult>> SubmitOnceAsync(CancellationToken cancellationToken)
+    {
+        SubmitCalls++;
+        var result = _submits.Count > 0
+            ? _submits.Dequeue()
+            : new SubmitResult(true, false, PageFailureKind.None, "accepted");
+        return Task.FromResult(PageResult<SubmitResult>.Success(result));
+    }
+
+    public Task<PageResult<IReadOnlyList<PendingOrder>>> ReadPendingOrdersAsync(
+        CancellationToken cancellationToken)
+    {
+        if (_orders.Count > 0)
+        {
+            _lastOrders = _orders.Dequeue();
+        }
+
+        return Task.FromResult(PageResult<IReadOnlyList<PendingOrder>>.Success(_lastOrders));
+    }
+}

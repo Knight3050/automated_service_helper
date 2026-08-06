@@ -13,6 +13,14 @@ public sealed class TaskStateMachineTests
         Assert.Equal(OrderTaskStatus.Verifying, state);
     }
 
+    [Fact]
+    public void Apply_PurchaseCouldNotStart_ReturnsToAvailabilityPolling()
+    {
+        var state = TaskStateMachine.Apply(OrderTaskStatus.Submitting, TaskEvent.ExplicitFailure);
+
+        Assert.Equal(OrderTaskStatus.WaitingForSale, state);
+    }
+
     [Theory]
     [InlineData(TaskEvent.VerifiedSuccess, OrderTaskStatus.Succeeded)]
     [InlineData(TaskEvent.ExplicitFailure, OrderTaskStatus.WaitingForSale)]

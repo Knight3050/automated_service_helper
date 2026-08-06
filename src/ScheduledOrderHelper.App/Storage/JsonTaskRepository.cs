@@ -145,7 +145,8 @@ public sealed class JsonTaskRepository : ITaskRepository
         OrderTaskStatus Status,
         string? VerifiedOrderId,
         DateTimeOffset? VerifiedAt,
-        int AttemptCount)
+        int AttemptCount,
+        string[]? BaselineOrderIds)
     {
         public static OrderTaskDocument FromDomain(OrderTask task) => new(
             task.Id,
@@ -161,7 +162,8 @@ public sealed class JsonTaskRepository : ITaskRepository
             task.Status,
             task.VerifiedOrderId,
             task.VerifiedAt,
-            task.AttemptCount);
+            task.AttemptCount,
+            task.BaselineOrderIds.ToArray());
 
         public OrderTask ToDomain() => OrderTask.Restore(
             Id,
@@ -177,6 +179,7 @@ public sealed class JsonTaskRepository : ITaskRepository
             Status,
             VerifiedOrderId,
             VerifiedAt,
-            AttemptCount);
+            AttemptCount,
+            BaselineOrderIds);
     }
 }

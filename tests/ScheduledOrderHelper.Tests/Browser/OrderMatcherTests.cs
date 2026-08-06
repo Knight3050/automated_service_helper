@@ -1,0 +1,81 @@
+using ScheduledOrderHelper.App.Browser;
+using ScheduledOrderHelper.App.Domain;
+
+namespace ScheduledOrderHelper.Tests.Browser;
+
+public sealed class OrderMatcherTests
+{
+    [Fact]
+    public void Match_OldOrderAndOneNewExactOrder_ReturnsUniqueNewOrder()
+    {
+        var task = CreateTask();
+        var old = Candidate("old-1", task.ScheduledAt.AddMinutes(-5));
+        var added = Candidate("new-1", task.ScheduledAt.AddSeconds(1));
+        var baseline = new OrderSnapshot(new HashSet<string>(StringComparer.Ordinal) { old.OrderId });
+
+        var result = OrderMatcher.Match(baseline, [old, added], task);
+
+        Assert.Equal(OrderMatchKind.UniqueMatch, result.Kind);
+        Assert.Equal("new-1", result.Order!.OrderId);
+    }
+
+    [Fact]
+    public void Match_TwoNewCandidates_ReturnsAmbiguous()
+    {
+        var task = CreateTask();
+
+        var result = OrderMatcher.Match(
+            OrderSnapshot.Empty,
+            [Candidate("new-1", task.ScheduledAt), Candidate("new-2", task.ScheduledAt.AddSeconds(1))],
+            task);
+
+        Assert.Equal(OrderMatchKind.Ambiguous, result.Kind);
+        Assert.Null(result.Order);
+    }
+
+    [Theory]
+    [InlineData("different", "sku-red", "红色", 1, 299)]
+    [InlineData("1046554919824", "sku-blue", "蓝色", 1, 299)]
+    [InlineData("1046554919824", "sku-red", "红色", 2, 299)]
+    [InlineData("1046554919824", "sku-red", "红色", 1, 300)]
+    public void Match_MismatchedCandidate_ReturnsNoMatch(
+        string productId,
+        string skuId,
+        string skuText,
+        int quantity,
+        decimal amount)
+    {
+        var task = CreateTask();
+        var candidate = new PendingOrder(
+            "new-1",
+            productId,
+            skuId,
+            skuText,
+            quantity,
+            amount,
+            task.ScheduledAt.AddSeconds(1));
+
+        var result = OrderMatcher.Match(OrderSnapshot.Empty, [candidate], task);
+
+        Assert.Equal(OrderMatchKind.NoMatch, result.Kind);
+    }
+
+    private static PendingOrder Candidate(string orderId, DateTimeOffset createdAt) => new(
+        orderId,
+        "1046554919824",
+        "sku-red",
+        "红色",
+        1,
+        299m,
+        createdAt);
+
+    private static OrderTask CreateTask() => OrderTask.Create(
+        "https://detail.tmall.com/item.htm?id=1046554919824",
+        "1046554919824",
+        "sku-red",
+        "红色",
+        1,
+        299m,
+        "上海市***路",
+        new DateTimeOffset(2026, 8, 8, 10, 0, 0, TimeSpan.FromHours(8)));
+}

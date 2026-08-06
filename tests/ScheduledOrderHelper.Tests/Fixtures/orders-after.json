@@ -1,0 +1,24 @@
+{
+  "orders": [
+    {
+      "statusText": "待付款",
+      "orderId": "new-1",
+      "productId": "1046554919824",
+      "skuId": "sku-red",
+      "skuText": "红色",
+      "quantityText": "1",
+      "amountText": "¥299.00",
+      "createdAtText": "2026-08-08 10:00"
+    },
+    {
+      "statusText": "交易成功",
+      "orderId": "paid-1",
+      "productId": "1046554919824",
+      "skuId": "sku-red",
+      "skuText": "红色",
+      "quantityText": "1",
+      "amountText": "¥299.00",
+      "createdAtText": "2026-08-07 10:00"
+    }
+  ]
+}

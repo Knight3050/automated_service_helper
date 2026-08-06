@@ -1,10 +1,13 @@
+using System.ComponentModel;
 using System.Windows;
 using ScheduledOrderHelper.App.Browser;
 using ScheduledOrderHelper.App.Domain;
 using ScheduledOrderHelper.App.Scheduling;
 using ScheduledOrderHelper.App.Security;
+using ScheduledOrderHelper.App.Services;
 using ScheduledOrderHelper.App.Storage;
 using ScheduledOrderHelper.App.ViewModels;
+using ScheduledOrderHelper.App.Views;
 
 namespace ScheduledOrderHelper.App;
 
@@ -14,17 +17,31 @@ public partial class MainWindow : Window
     private readonly ITaskRepository _repository;
     private readonly MainWindowViewModel _viewModel;
     private readonly WebView2BrowserSession _browser;
+    private readonly OrderTaskCoordinator _coordinator;
+    private readonly TrayIconService _trayIcon;
     private OrderTask? _activeTask;
+    private CancellationTokenSource? _taskCancellation;
+    private bool _allowExit;
 
     public MainWindow()
     {
         InitializeComponent();
         var paths = AppPaths.CreateDefault();
+        var clock = new SystemClock();
         _repository = new JsonTaskRepository(paths.TaskStoreFile);
-        _viewModel = new MainWindowViewModel(new SystemClock());
+        _viewModel = new MainWindowViewModel(clock);
         _browser = new WebView2BrowserSession(BrowserView, paths.WebView2DataDirectory);
+        var notifications = new DesktopNotificationService(new WpfAlertPresenter(this));
+        _coordinator = new OrderTaskCoordinator(
+            _repository,
+            _browser,
+            clock,
+            new RetryPolicy(Random.Shared),
+            notifications);
+        _trayIcon = new TrayIconService(ShowFromTray, ShowTaskStatus, RequestExit);
         DataContext = _viewModel;
         Loaded += MainWindow_Loaded;
+        Closing += MainWindow_Closing;
     }
 
     private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
@@ -40,6 +57,10 @@ public partial class MainWindow : Window
 
             await _browser.InitializeAsync(CancellationToken.None);
             await _browser.NavigateAsync(TaobaoHomeUri, CancellationToken.None);
+            if (_activeTask is not null && _activeTask.ScheduledAt > DateTimeOffset.Now)
+            {
+                StartTask(_activeTask);
+            }
         }
         catch (WebViewRuntimeMissingException)
         {
@@ -100,7 +121,7 @@ public partial class MainWindow : Window
             _activeTask = task;
             _viewModel.HasActiveTask = true;
             _viewModel.StatusText = $"任务已保存，将在 {task.ScheduledAt:yyyy-MM-dd HH:mm zzz} 开始。";
-            OnTaskSaved(task);
+            StartTask(task);
         }
         catch (Exception exception)
         {
@@ -117,11 +138,11 @@ public partial class MainWindow : Window
 
         try
         {
+            _taskCancellation?.Cancel();
             _activeTask.Cancel();
             await _repository.SaveAsync(_activeTask, CancellationToken.None);
             _viewModel.HasActiveTask = false;
             _viewModel.StatusText = "当前任务已取消。";
-            OnTaskCancelled(_activeTask);
             _activeTask = null;
         }
         catch (Exception exception)
@@ -130,11 +151,97 @@ public partial class MainWindow : Window
         }
     }
 
-    protected virtual void OnTaskSaved(OrderTask task)
+    private void StartTask(OrderTask task)
     {
+        _taskCancellation?.Cancel();
+        _taskCancellation?.Dispose();
+        _taskCancellation = new CancellationTokenSource();
+        _ = RunTaskAsync(task, _taskCancellation.Token);
     }
 
-    protected virtual void OnTaskCancelled(OrderTask task)
+    private async Task RunTaskAsync(OrderTask task, CancellationToken cancellationToken)
     {
+        try
+        {
+            var result = await _coordinator.RunAsync(task.Id, cancellationToken);
+            await Dispatcher.InvokeAsync(() =>
+            {
+                _activeTask = result;
+                _viewModel.HasActiveTask = !result.IsTerminal;
+                _viewModel.StatusText = $"任务状态：{result.Status}，尝试次数：{result.AttemptCount}。";
+            });
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception exception)
+        {
+            await Dispatcher.InvokeAsync(() => _viewModel.StatusText = $"任务运行异常：{exception.Message}");
+        }
+    }
+
+    private void MainWindow_Closing(object? sender, CancelEventArgs e)
+    {
+        if (_allowExit)
+        {
+            return;
+        }
+
+        e.Cancel = true;
+        var dialog = new CloseChoiceDialog { Owner = this };
+        if (dialog.ShowDialog() != true)
+        {
+            return;
+        }
+
+        if (dialog.Choice == CloseChoice.HideToTray)
+        {
+            Hide();
+            return;
+        }
+
+        RequestExit();
+    }
+
+    private void ShowFromTray()
+    {
+        Dispatcher.Invoke(() =>
+        {
+            Show();
+            WindowState = WindowState.Normal;
+            Activate();
+        });
+    }
+
+    private void ShowTaskStatus()
+    {
+        ShowFromTray();
+        _viewModel.StatusText = _activeTask is null
+            ? "当前没有活动任务。"
+            : $"任务状态：{_activeTask.Status}，计划时间：{_activeTask.ScheduledAt:yyyy-MM-dd HH:mm zzz}。";
+    }
+
+    private void RequestExit()
+    {
+        Dispatcher.Invoke(() =>
+        {
+            if (_activeTask is { IsTerminal: false })
+            {
+                var result = System.Windows.MessageBox.Show(
+                    "存在尚未结束的任务。彻底退出后任务不会执行，确定退出吗？",
+                    "确认彻底退出",
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Warning);
+                if (result != MessageBoxResult.Yes)
+                {
+                    return;
+                }
+            }
+
+            _allowExit = true;
+            _taskCancellation?.Cancel();
+            _trayIcon.Dispose();
+            System.Windows.Application.Current.Shutdown();
+        });
     }
 }

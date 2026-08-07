@@ -58,6 +58,12 @@ public sealed class ProductPriceCoordinator : IDisposable
         catch (OperationCanceledException) when (current.IsCancellationRequested)
         {
         }
+        catch (Exception) when (!current.IsCancellationRequested)
+        {
+            _viewModel.TryApplyPriceFailure(
+                request.Version,
+                "组合价格读取失败，请重新选择商品属性。");
+        }
         finally
         {
             lock (_sync)

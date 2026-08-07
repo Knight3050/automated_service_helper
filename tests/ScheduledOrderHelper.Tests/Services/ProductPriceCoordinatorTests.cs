@@ -64,6 +64,24 @@ public sealed class ProductPriceCoordinatorTests
         Assert.False(viewModel.CanSave);
     }
 
+    [Fact]
+    public async Task ResolveAsync_BrowserThrows_ClearsAmountWithoutPropagatingException()
+    {
+        var viewModel = CreateViewModel();
+        var browser = new FakeBrowserSession([], [])
+        {
+            ProductPriceResolver = (_, _) => Task.FromException<PageResult<ProductPriceResult>>(
+                new InvalidOperationException("simulated navigation race"))
+        };
+        using var coordinator = new ProductPriceCoordinator(browser, viewModel);
+        var request = Request(viewModel.BeginPriceResolution(), "vlog");
+
+        await coordinator.ResolveAsync(request, CancellationToken.None);
+
+        Assert.Equal(string.Empty, viewModel.MaximumAmountText);
+        Assert.Equal("组合价格读取失败，请重新选择商品属性。", viewModel.MaximumAmountError);
+    }
+
     private static MainWindowViewModel CreateViewModel()
     {
         var viewModel = new MainWindowViewModel(

@@ -26,7 +26,6 @@
       const style = window.getComputedStyle(current);
       const marker = normalizeText(`${current.className || ""} ${current.getAttribute("role") || ""}`);
       if (style.position === "fixed" ||
-          style.position === "sticky" ||
           current.hasAttribute("data-floating-sku") ||
           /dialog|modal|drawer/i.test(marker)) {
         return true;
@@ -35,23 +34,86 @@
     return false;
   };
   const buyButtonSelector = "button, [role='button'], [data-buy-now]";
-  const quantitySelector = "[data-quantity], input[type='number'], input[name*='quantity'], input[name*='amount']";
-  const groupSelector = "[data-property-group], [data-prop-group], [class*='SkuItem'], [class*='skuItem'], [class*='PropertyItem'], [class*='propertyItem']";
-  const optionSelector = "[data-property-option], [data-sku-id], [data-value], [role='radio'], [role='option'], button";
+  const quantityInputSelector = "[data-quantity], input[type='number'], input[name*='quantity'], input[name*='amount'], input[class*='countValue--']";
+  const quantityControlSelector = `${quantityInputSelector}, [class*='quantityLine--'], [class*='quantityWrap--'], [class*='quantityInput--']`;
+  const groupSelector = "[data-property-group], [data-prop-group], [class*='SkuItem--'], [class*='skuItem--'], [class*='PropertyItem'], [class*='propertyItem']";
+  const optionSelector = "[data-property-option], [data-sku-id], [data-value], [role='radio'], [role='option'], [class*='valueItem--'], button";
   const findBuyButtons = root => [...root.querySelectorAll(buyButtonSelector)]
     .filter(isVisible)
     .filter(element => !isFloatingRegion(element))
     .filter(element => /^(立即购买|马上抢|立即抢购)$/.test(normalizeText(element.textContent)) || element.hasAttribute("data-buy-now"));
+  const getPropertyGroupElements = root => [...root.querySelectorAll(groupSelector)]
+    .filter(isVisible)
+    .filter(element => !isFloatingRegion(element))
+    .filter(element => !/skuItemClip/i.test(String(element.className || "")))
+    .filter(element => element.querySelector(optionSelector) !== null);
+  const findQuantitySignals = root => {
+    const controls = [...root.querySelectorAll(quantityControlSelector)].filter(isVisible);
+    const labels = [...root.querySelectorAll("div, span, label")]
+      .filter(isVisible)
+      .filter(element => normalizeText(element.textContent) === "数量");
+    return [...new Set([...controls, ...labels])].filter(element => !isFloatingRegion(element));
+  };
+  const lowestCommonAncestor = elements => {
+    if (elements.length === 0) return null;
+    let candidate = elements[0];
+    while (candidate && candidate !== document.documentElement) {
+      if (elements.every(element => element === candidate || candidate.contains(element))) return candidate;
+      candidate = candidate.parentElement;
+    }
+    return null;
+  };
+  const isReadablePurchaseRegion = region =>
+    isVisible(region) &&
+    !isFloatingRegion(region) &&
+    region !== document.body &&
+    getPropertyGroupElements(document).length > 0 &&
+    findQuantitySignals(region).length > 0;
   const hasPropertyControls = root =>
     root.querySelector(groupSelector) !== null ||
     root.querySelector("[data-property-option], [data-sku-id], [role='radio'], [role='option']") !== null;
   const isPurchaseRegion = region =>
     isVisible(region) &&
     !isFloatingRegion(region) &&
-    region.querySelector(quantitySelector) !== null &&
+    region.querySelector(quantityControlSelector) !== null &&
     findBuyButtons(region).length === 1 &&
-    hasPropertyControls(region);
-  const findMainPurchaseRegion = () => {
+    hasPropertyControls(document);
+  const describeElement = element => {
+    if (!element) return "none";
+    const classNames = String(element.className || "").split(/\s+/).filter(Boolean).slice(0, 2).join(".");
+    return `${element.tagName.toLowerCase()}${classNames ? `.${classNames}` : ""}${element.getAttribute("role") ? `[role=${element.getAttribute("role")}]` : ""}`;
+  };
+  const mainPurchaseDiagnostics = () => {
+    const semanticBuyElements = [...document.querySelectorAll("button, [role='button'], a, div, span")]
+      .filter(isVisible)
+      .filter(element => /^(立即购买|马上抢|立即抢购)$/.test(normalizeText(element.textContent)))
+      .slice(0, 4)
+      .map(describeElement);
+    const quantityLabels = [...document.querySelectorAll("div, span, label")]
+      .filter(isVisible)
+      .filter(element => normalizeText(element.textContent) === "数量")
+      .slice(0, 3)
+      .map(element => describeElement(element.parentElement));
+    const groups = getPropertyGroupElements(document).slice(0, 4).map(describeElement);
+    return `购买元素=${semanticBuyElements.join(",") || "0"};属性组=${groups.join(",") || "0"};数量控件=${uniqueElements(quantityControlSelector).length};数量标签父级=${quantityLabels.join(",") || "0"};iframe=${document.querySelectorAll("iframe").length}`;
+  };
+  const findMainPurchaseRegion = (requireBuyButton = false) => {
+    if (!requireBuyButton) {
+      const readableExplicit = uniqueElements("[data-main-purchase], [data-purchase-panel], [class*='PurchasePanel'], [class*='purchasePanel']")
+        .filter(isReadablePurchaseRegion);
+      const pageGroups = getPropertyGroupElements(document);
+      const readableDerived = findQuantitySignals(document)
+        .map(signal => lowestCommonAncestor([...pageGroups, signal]))
+        .filter(isReadablePurchaseRegion);
+      const readable = [...new Set([...readableExplicit, ...readableDerived])];
+      if (readable.length === 1) return { ok: true, region: readable[0], message: "" };
+      if (readable.length > 1) {
+        const mostSpecific = readable.filter(candidate =>
+          !readable.some(other => other !== candidate && candidate.contains(other)));
+        if (mostSpecific.length === 1) return { ok: true, region: mostSpecific[0], message: "" };
+        return { ok: false, region: null, message: "检测到多个商品主购买区域。" };
+      }
+    }
     const explicit = uniqueElements("[data-main-purchase], [data-purchase-panel], [class*='PurchasePanel'], [class*='purchasePanel']")
       .filter(isPurchaseRegion);
     if (explicit.length === 1) return { ok: true, region: explicit[0], message: "" };
@@ -71,7 +133,7 @@
     const unique = [...new Set(derived)];
     return unique.length === 1
       ? { ok: true, region: unique[0], message: "" }
-      : { ok: false, region: null, message: unique.length === 0 ? "无法确认商品主购买区域。" : "检测到多个商品主购买区域。" };
+      : { ok: false, region: null, message: unique.length === 0 ? `无法确认商品主购买区域（${mainPurchaseDiagnostics()}）。` : "检测到多个商品主购买区域。" };
   };
   const parsePropertyOption = element => {
     const text = normalizeText(element.getAttribute("aria-label") || element.textContent);
@@ -89,15 +151,16 @@
     };
   };
   const collectPropertyGroups = region => {
-    const groupElements = [...region.querySelectorAll(groupSelector)]
-      .filter(isVisible)
-      .filter(element => !isFloatingRegion(element));
+    const scopedGroupElements = getPropertyGroupElements(region);
+    const groupElements = scopedGroupElements.length > 0
+      ? scopedGroupElements
+      : getPropertyGroupElements(document);
     const groups = groupElements.map((group, index) => {
       const optionElements = [...group.querySelectorAll(optionSelector)]
         .filter(isVisible)
         .filter(element => !element.hasAttribute("data-buy-now"));
       const options = optionElements.map(parsePropertyOption).filter(option => option.id && option.text);
-      const titleElements = [...group.querySelectorAll("[data-property-name], [data-name], dt, label, [class*='Label'], [class*='label']")]
+      const titleElements = [...group.querySelectorAll("[data-property-name], [data-name], dt, label, [class*='ItemLabel--'], [class*='Label'], [class*='label']")]
         .filter(isVisible);
       const titleValues = [...new Set(titleElements.map(element => normalizeText(element.textContent)).filter(Boolean))];
       const name = normalizeText(group.dataset.propertyName || group.getAttribute("aria-label") || titleValues[0]);
@@ -138,7 +201,7 @@
     const explicitProductId = document.body?.dataset.productId || null;
 
     const buyButtons = findBuyButtons(main.region);
-    const quantityInputs = [...main.region.querySelectorAll(quantitySelector)].filter(isVisible);
+    const quantityInputs = [...main.region.querySelectorAll(quantityInputSelector)].filter(isVisible);
     return {
       url: window.location.href,
       productId: explicitProductId,
@@ -197,7 +260,7 @@
       const requestedProperties = Array.isArray(task.propertySelections) ? task.propertySelections : [];
       if (requestedProperties.length > 0) {
         const readPath = () => {
-          const main = findMainPurchaseRegion();
+          const main = findMainPurchaseRegion(true);
           if (!main.ok) return { ok: false, message: main.message };
           const grouped = collectPropertyGroups(main.region);
           if (!grouped.ok) return { ok: false, message: grouped.message };

@@ -11,6 +11,13 @@ if (process.argv[4] === "duplicate-name") {
   const names = dom.window.document.querySelectorAll("[data-property-name]");
   names[1].textContent = names[0].textContent;
 }
+if (process.argv[4] === "portal-groups") {
+  const panel = dom.window.document.querySelector("section");
+  const portal = dom.window.document.createElement("div");
+  portal.className = "skuPortal--Fixture";
+  panel.after(portal);
+  panel.querySelectorAll(":scope > [class*='skuItem--']").forEach(group => portal.append(group));
+}
 if (process.argv[4] === "purchase-sequential") {
   const clickOrder = [];
   let purchaseClicks = 0;

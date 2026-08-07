@@ -133,7 +133,11 @@ public sealed class WebView2BrowserSession : IBrowserSession
     }
 
     public Task<PageResult<ProductPageState>> ReadProductAsync(CancellationToken cancellationToken) =>
-        ExecuteEmbeddedAsync<ProductPageState>("product-page.js", null, cancellationToken);
+        ProductReadRetry.ExecuteAsync(
+            token => ExecuteEmbeddedAsync<ProductPageState>("product-page.js", null, token),
+            maxAttempts: 20,
+            delay: Task.Delay,
+            cancellationToken);
 
     public async Task<PageResult<PurchaseStartResult>> BeginPurchaseAsync(
         OrderTask task,

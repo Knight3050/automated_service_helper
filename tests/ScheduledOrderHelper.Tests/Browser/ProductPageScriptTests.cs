@@ -8,6 +8,49 @@ namespace ScheduledOrderHelper.Tests.Browser;
 public sealed class ProductPageScriptTests
 {
     [Fact]
+    public async Task ProductDom_CurrentTmallDivControls_ReadsMainPropertyGroups()
+    {
+        var root = FindRepositoryRoot();
+        var startInfo = new ProcessStartInfo("node")
+        {
+            WorkingDirectory = root,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8
+        };
+        startInfo.ArgumentList.Add(Path.Combine(root, "tests", "ScheduledOrderHelper.Tests", "Browser", "run-product-properties-dom.cjs"));
+        startInfo.ArgumentList.Add(Path.Combine(root, "src", "ScheduledOrderHelper.App", "Browser", "Scripts", "product-page.js"));
+        startInfo.ArgumentList.Add(Path.Combine(root, "tests", "ScheduledOrderHelper.Tests", "Fixtures", "product-properties-current-tmall.html"));
+        startInfo.ArgumentList.Add("portal-groups");
+
+        using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("Unable to start Node.js.");
+        var output = await process.StandardOutput.ReadToEndAsync();
+        var error = await process.StandardError.ReadToEndAsync();
+        await process.WaitForExitAsync();
+
+        Assert.True(process.ExitCode == 0, error);
+        var result = PageScriptRunner.Deserialize<ProductPageState>(output);
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Collection(
+            result.Data!.PropertyGroups,
+            color =>
+            {
+                Assert.Equal("颜色分类", color.Name);
+                Assert.Equal(["标准套装", "Vlog套装", "标准套装 珠光白（敬请期待）"], color.Options.Select(x => x.Text));
+                Assert.True(color.Options[2].Disabled);
+            },
+            plan =>
+            {
+                Assert.Equal("套餐", plan.Name);
+                Assert.Equal(["官方标配", "随心换2年版"], plan.Options.Select(x => x.Text));
+            });
+        Assert.DoesNotContain(result.Data.PropertyGroups.SelectMany(x => x.Options), x => x.Text == "错误选项");
+    }
+
+    [Fact]
     public async Task ProductDom_ReadsIndependentGroupsFromMainRegionAndExcludesFloatingSku()
     {
         var root = FindRepositoryRoot();

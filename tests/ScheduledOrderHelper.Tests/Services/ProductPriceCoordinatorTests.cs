@@ -44,7 +44,7 @@ public sealed class ProductPriceCoordinatorTests
     }
 
     [Fact]
-    public async Task ResolveAsync_CurrentAmbiguousResultClearsAmountAndExposesError()
+    public async Task ResolveAsync_CurrentAmbiguousResultUsesDisplayedPriceFallback()
     {
         var viewModel = CreateViewModel();
         var browser = new FakeBrowserSession([], [])
@@ -59,14 +59,16 @@ public sealed class ProductPriceCoordinatorTests
 
         await coordinator.ResolveAsync(request, CancellationToken.None);
 
-        Assert.Equal(string.Empty, viewModel.MaximumAmountText);
-        Assert.Equal("无法唯一确认所选属性组合的单价。", viewModel.MaximumAmountError);
-        Assert.Equal(viewModel.MaximumAmountError, viewModel.StatusText);
-        Assert.False(viewModel.CanSave);
+        Assert.Equal(199m, viewModel.MaximumAmount);
+        Assert.Equal(ProductPriceSource.DisplayedPriceFallback, viewModel.PriceSource);
+        Assert.Equal(string.Empty, viewModel.MaximumAmountError);
+        Assert.Equal("组合价格无法确认，按商品展示价计算", viewModel.MaximumAmountHint);
+        viewModel.Quantity = 2;
+        Assert.Equal(398m, viewModel.MaximumAmount);
     }
 
     [Fact]
-    public async Task ResolveAsync_BrowserThrows_ClearsAmountWithoutPropagatingException()
+    public async Task ResolveAsync_BrowserThrows_UsesFallbackWithoutPropagatingException()
     {
         var viewModel = CreateViewModel();
         var browser = new FakeBrowserSession([], [])
@@ -79,8 +81,36 @@ public sealed class ProductPriceCoordinatorTests
 
         await coordinator.ResolveAsync(request, CancellationToken.None);
 
+        Assert.Equal(199m, viewModel.MaximumAmount);
+        Assert.Equal(string.Empty, viewModel.MaximumAmountError);
+    }
+
+    [Fact]
+    public async Task ResolveAsync_NoDisplayedPriceKeepsResolutionFailureBlocking()
+    {
+        var viewModel = new MainWindowViewModel(
+            new FakeClock(new DateTimeOffset(2026, 8, 8, 1, 0, 0, TimeSpan.Zero)),
+            TimeZoneInfo.FindSystemTimeZoneById("China Standard Time"));
+        viewModel.ApplyProduct(new ProductPageState
+        {
+            ProductId = "1046554919824",
+            Title = "测试商品",
+            Price = null,
+            SkuOptions = [new SkuOption("sku", "测试规格", false, true)]
+        });
+        var browser = new FakeBrowserSession([], [])
+        {
+            ProductPriceResolver = (_, _) => Task.FromResult(
+                PageResult<ProductPriceResult>.Failure(PageFailureKind.Ambiguous, "组合价格无法确认。"))
+        };
+        using var coordinator = new ProductPriceCoordinator(browser, viewModel);
+
+        await coordinator.ResolveAsync(
+            Request(viewModel.BeginPriceResolution(), "vlog"),
+            CancellationToken.None);
+
         Assert.Equal(string.Empty, viewModel.MaximumAmountText);
-        Assert.Equal("组合价格读取失败，请重新选择商品属性。", viewModel.MaximumAmountError);
+        Assert.Equal("组合价格无法确认。", viewModel.MaximumAmountError);
     }
 
     private static MainWindowViewModel CreateViewModel()

@@ -26,6 +26,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     private ProductPriceSource _priceSource = ProductPriceSource.DisplayedPriceFallback;
     private long _priceResolutionVersion;
     private string _priceResolutionError = string.Empty;
+    private bool _combinationPriceFallback;
     private bool _hasActiveTask;
     private string _statusText = "请先在右侧登录淘宝，然后输入商品链接。";
 
@@ -132,7 +133,9 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     public long BeginPriceResolution()
     {
         _priceResolutionError = string.Empty;
+        _combinationPriceFallback = false;
         OnPropertyChanged(nameof(MaximumAmountError));
+        OnPropertyChanged(nameof(MaximumAmountHint));
         return ++_priceResolutionVersion;
     }
 
@@ -146,6 +149,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         _currentUnitPrice = unitPrice;
         _priceSource = source;
         _priceResolutionError = string.Empty;
+        _combinationPriceFallback = false;
         OnPropertyChanged(nameof(PriceSource));
         OnPropertyChanged(nameof(MaximumAmountHint));
         RecalculateMaximumAmount();
@@ -159,8 +163,23 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             return false;
         }
 
+        if (_baselineUnitPrice is > 0m)
+        {
+            _currentUnitPrice = _baselineUnitPrice;
+            _priceSource = ProductPriceSource.DisplayedPriceFallback;
+            _priceResolutionError = string.Empty;
+            _combinationPriceFallback = true;
+            StatusText = "组合价格无法确认，按商品展示价计算。";
+            OnPropertyChanged(nameof(PriceSource));
+            OnPropertyChanged(nameof(MaximumAmountHint));
+            RecalculateMaximumAmount();
+            OnPropertyChanged(nameof(MaximumAmountError));
+            return true;
+        }
+
         _currentUnitPrice = null;
         _priceResolutionError = message.Trim();
+        _combinationPriceFallback = false;
         StatusText = _priceResolutionError;
         RecalculateMaximumAmount();
         OnPropertyChanged(nameof(MaximumAmountError));
@@ -173,9 +192,11 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         ? _priceResolutionError
         : TryParseMaximumAmount(out _) ? string.Empty : "无法计算有效的最高订单金额。";
 
-    public string MaximumAmountHint => PriceSource == ProductPriceSource.ExactCombination
-        ? "按所选属性组合价格计算"
-        : "按当前展示价计算";
+    public string MaximumAmountHint => _combinationPriceFallback
+        ? "组合价格无法确认，按商品展示价计算"
+        : PriceSource == ProductPriceSource.ExactCombination
+            ? "按所选属性组合价格计算"
+            : "按当前展示价计算";
 
     public string ScheduledAtError => TryParseScheduledAt(out var value) && value > _clock.UtcNow
         ? string.Empty
@@ -213,6 +234,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
     public void ApplyProduct(ProductPageState product)
     {
+        _combinationPriceFallback = false;
         ProductId = product.ProductId;
         ProductTitle = product.Title;
         PropertyGroups.Clear();

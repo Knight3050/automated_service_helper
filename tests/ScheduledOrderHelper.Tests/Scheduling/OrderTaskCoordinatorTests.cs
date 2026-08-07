@@ -9,6 +9,72 @@ namespace ScheduledOrderHelper.Tests.Scheduling;
 public sealed class OrderTaskCoordinatorTests
 {
     [Fact]
+    public async Task RunAsync_DynamicTargetDisabledTwiceThenEnabled_PurchasesOnceWithoutSubstitution()
+    {
+        var now = new DateTimeOffset(2026, 8, 8, 2, 0, 0, TimeSpan.Zero);
+        var task = CreateDynamicTask(now);
+        var disabled = DynamicProduct(disabled: true);
+        var enabled = DynamicProduct(disabled: false);
+        var browser = new FakeBrowserSession(
+            [new SubmitResult(true, false, PageFailureKind.None, "accepted")],
+            [[], []])
+        {
+            DefaultProductState = enabled
+        };
+        browser.ProductStates.Enqueue(disabled);
+        browser.ProductStates.Enqueue(disabled);
+        browser.ProductStates.Enqueue(disabled);
+        browser.ProductStates.Enqueue(enabled);
+        var directory = Directory.CreateTempSubdirectory("coordinator-tests-");
+        try
+        {
+            var repository = new JsonTaskRepository(Path.Combine(directory.FullName, "tasks.json"));
+            await repository.SaveAsync(task, CancellationToken.None);
+            var coordinator = new OrderTaskCoordinator(repository, browser, new FakeClock(now),
+                new RetryPolicy(new Random(7)), new FakeNotificationService());
+
+            var result = await coordinator.RunAsync(task.Id, CancellationToken.None);
+
+            Assert.Equal(1, browser.PurchaseCalls);
+            Assert.Equal(1, browser.SubmitCalls);
+            Assert.Equal(OrderTaskStatus.TimedOut, result.Status);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task RunAsync_DynamicTargetRemainsDisabledForWindow_TimesOutWithoutPurchase()
+    {
+        var now = new DateTimeOffset(2026, 8, 8, 2, 0, 0, TimeSpan.Zero);
+        var task = CreateDynamicTask(now);
+        var browser = new FakeBrowserSession([], [[]])
+        {
+            DefaultProductState = DynamicProduct(disabled: true)
+        };
+        var directory = Directory.CreateTempSubdirectory("coordinator-tests-");
+        try
+        {
+            var repository = new JsonTaskRepository(Path.Combine(directory.FullName, "tasks.json"));
+            await repository.SaveAsync(task, CancellationToken.None);
+            var coordinator = new OrderTaskCoordinator(repository, browser, new FakeClock(now),
+                new RetryPolicy(new Random(7)), new FakeNotificationService());
+
+            var result = await coordinator.RunAsync(task.Id, CancellationToken.None);
+
+            Assert.Equal(0, browser.PurchaseCalls);
+            Assert.Equal(0, browser.SubmitCalls);
+            Assert.Equal(OrderTaskStatus.TimedOut, result.Status);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task RunAsync_NetworkFailureAfterClick_DoesNotSubmitAgain()
     {
         var now = new DateTimeOffset(2026, 8, 8, 2, 0, 0, TimeSpan.Zero);
@@ -247,4 +313,35 @@ public sealed class OrderTaskCoordinatorTests
         299m,
         "上海市***路",
         scheduledAt);
+
+    private static OrderTask CreateDynamicTask(DateTimeOffset scheduledAt) => OrderTask.Create(
+        "https://detail.tmall.com/item.htm?id=1046554919824",
+        "1046554919824",
+        [
+            new ProductPropertySelection("color", "颜色分类", "pearl", "标准套装 珠光白（敬请期待）"),
+            new ProductPropertySelection("plan", "套餐", "care-2", "随心换2年版")
+        ],
+        1,
+        399m,
+        "上海市 **路",
+        scheduledAt);
+
+    private static ProductPageState DynamicProduct(bool disabled) => new()
+    {
+        ProductId = "1046554919824",
+        Title = "测试多属性商品",
+        Price = disabled ? null : 399m,
+        PropertyGroups =
+        [
+            new ProductPropertyGroup("color", "颜色分类",
+            [
+                new ProductPropertyOption("standard", "标准套装", false, false),
+                new ProductPropertyOption("pearl", "标准套装 珠光白（敬请期待）", disabled, !disabled)
+            ]),
+            new ProductPropertyGroup("plan", "套餐",
+            [
+                new ProductPropertyOption("care-2", "随心换2年版", false, true)
+            ])
+        ]
+    };
 }

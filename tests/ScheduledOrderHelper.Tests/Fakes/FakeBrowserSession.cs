@@ -19,6 +19,12 @@ internal sealed class FakeBrowserSession : IBrowserSession
 
     public int SubmitCalls { get; private set; }
 
+    public int PurchaseCalls { get; private set; }
+
+    public Queue<ProductPageState> ProductStates { get; } = new();
+
+    public ProductPageState? DefaultProductState { get; set; }
+
     public int NavigationCalls { get; private set; }
 
     public ISet<int> NavigationFailures { get; } = new HashSet<int>();
@@ -41,8 +47,11 @@ internal sealed class FakeBrowserSession : IBrowserSession
         ? Task.FromException<bool>(new InvalidOperationException("simulated script failure"))
         : Task.FromResult(true);
 
-    public Task<PageResult<ProductPageState>> ReadProductAsync(CancellationToken cancellationToken) =>
-        Task.FromResult(PageResult<ProductPageState>.Success(new ProductPageState
+    public Task<PageResult<ProductPageState>> ReadProductAsync(CancellationToken cancellationToken)
+    {
+        var product = ProductStates.Count > 0
+            ? ProductStates.Dequeue()
+            : DefaultProductState ?? new ProductPageState
         {
             ProductId = "1046554919824",
             Title = "测试商品",
@@ -51,12 +60,21 @@ internal sealed class FakeBrowserSession : IBrowserSession
             SkuOptions = [new SkuOption("sku-red", "红色", Disabled: false, Selected: true)],
             SelectedSkuId = "sku-red",
             Ambiguous = false
-        }));
+        };
+        return Task.FromResult(PageResult<ProductPageState>.Success(product));
+    }
 
     public Task<PageResult<PurchaseStartResult>> BeginPurchaseAsync(
         OrderTask task,
-        CancellationToken cancellationToken) => Task.FromResult(
-            PageResult<PurchaseStartResult>.Success(new PurchaseStartResult(true, task.SkuId, task.Quantity)));
+        CancellationToken cancellationToken)
+    {
+        PurchaseCalls++;
+        return Task.FromResult(
+            PageResult<PurchaseStartResult>.Success(new PurchaseStartResult(true, task.SkuId, task.Quantity)
+            {
+                SelectedProperties = task.PropertySelections
+            }));
+    }
 
     public Task<PageResult<CheckoutState>> PrepareCheckoutAsync(
         OrderTask task,

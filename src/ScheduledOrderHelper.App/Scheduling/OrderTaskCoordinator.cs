@@ -99,12 +99,13 @@ public sealed class OrderTaskCoordinator
                 return await NeedsUserActionAsync(task, product.Error!.Message, cancellationToken);
             }
 
-            if (product.Data!.SoldOut)
+            var preflightSelection = ProductSelectionGuard.Evaluate(product.Data!, task, requirePrice: false);
+            if (preflightSelection.State == ProductSelectionState.SoldOut)
             {
                 return await SoldOutAsync(task, cancellationToken);
             }
 
-            if (!MatchesConfiguredProduct(product.Data, task))
+            if (preflightSelection.State is ProductSelectionState.Mismatch or ProductSelectionState.Ambiguous)
             {
                 return await NeedsUserActionAsync(task, "商品、SKU 或价格与已确认任务不一致。", cancellationToken);
             }
@@ -142,19 +143,18 @@ public sealed class OrderTaskCoordinator
                     continue;
                 }
 
-                if (product.Data!.SoldOut)
+                var selection = ProductSelectionGuard.Evaluate(product.Data!, task, requirePrice: true);
+                if (selection.State == ProductSelectionState.SoldOut)
                 {
                     return await SoldOutAsync(task, cancellationToken);
                 }
 
-                var targetSku = product.Data.SkuOptions.SingleOrDefault(option =>
-                    option.Id == task.SkuId && Normalize(option.Text) == Normalize(task.SkuText));
-                if (!MatchesConfiguredProduct(product.Data, task) || targetSku is null)
+                if (selection.State is ProductSelectionState.Mismatch or ProductSelectionState.Ambiguous)
                 {
                     return await NeedsUserActionAsync(task, "商品或 SKU 与已确认任务不一致。", cancellationToken);
                 }
 
-                if (targetSku.Disabled)
+                if (selection.State == ProductSelectionState.Waiting)
                 {
                     await _clock.DelayAsync(_retryPolicy.AvailabilityDelay(), cancellationToken);
                     continue;
@@ -175,6 +175,14 @@ public sealed class OrderTaskCoordinator
                     }
 
                     await _clock.DelayAsync(_retryPolicy.ErrorDelay(0), cancellationToken);
+                    continue;
+                }
+
+                if (purchase.Data?.Clicked != true)
+                {
+                    Transition(task, TaskEvent.ExplicitFailure);
+                    await SaveAsync(task, cancellationToken);
+                    await _clock.DelayAsync(_retryPolicy.AvailabilityDelay(), cancellationToken);
                     continue;
                 }
 
@@ -463,21 +471,11 @@ public sealed class OrderTaskCoordinator
         }
     }
 
-    private static bool MatchesConfiguredProduct(ProductPageState product, OrderTask task) =>
-        !product.Ambiguous &&
-        product.ProductId == task.ProductId &&
-        product.Price is not null &&
-        product.Price <= task.MaximumAmount &&
-        product.SkuOptions.Any(option => option.Id == task.SkuId && Normalize(option.Text) == Normalize(task.SkuText));
-
     private static bool RequiresUser(PageFailureKind kind) => kind is
         PageFailureKind.LoginRequired or
         PageFailureKind.CaptchaRequired or
         PageFailureKind.RiskControl or
         PageFailureKind.Ambiguous;
-
-    private static string Normalize(string value) =>
-        string.Join(' ', value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     private static void Transition(OrderTask task, TaskEvent taskEvent) =>
         task.TransitionTo(TaskStateMachine.Apply(task.Status, taskEvent));

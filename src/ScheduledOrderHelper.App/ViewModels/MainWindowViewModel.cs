@@ -34,6 +34,16 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
     public ObservableCollection<SkuOption> SkuOptions { get; } = [];
 
+    public ObservableCollection<ProductPropertyGroupViewModel> PropertyGroups { get; } = [];
+
+    public bool HasDynamicProperties => PropertyGroups.Count > 0;
+
+    public IReadOnlyList<ProductPropertySelection> SelectedPropertyPath => PropertyGroups
+        .Select(group => group.ToSelection())
+        .Where(selection => selection is not null)
+        .Cast<ProductPropertySelection>()
+        .ToArray();
+
     public string ProductUrl
     {
         get => _productUrl;
@@ -133,7 +143,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     public bool CanSave =>
         !HasActiveTask &&
         TaobaoUrlPolicy.TryNormalize(ProductUrl, out _, out _) &&
-        SelectedSku is { Disabled: false } &&
+        HasCompleteProductSelection() &&
         TryParseQuantity(out _) &&
         TryParseScheduledAt(out var scheduledAt) &&
         scheduledAt > _clock.UtcNow &&
@@ -144,6 +154,12 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     {
         ProductId = product.ProductId;
         ProductTitle = product.Title;
+        PropertyGroups.Clear();
+        foreach (var group in product.PropertyGroups)
+        {
+            PropertyGroups.Add(new ProductPropertyGroupViewModel(group, OnPropertySelectionChanged));
+        }
+
         SkuOptions.Clear();
         foreach (var sku in product.SkuOptions)
         {
@@ -151,6 +167,10 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         }
 
         SelectedSku = product.SkuOptions.SingleOrDefault(sku => sku.Selected && !sku.Disabled);
+        OnPropertyChanged(nameof(PropertyGroups));
+        OnPropertyChanged(nameof(HasDynamicProperties));
+        OnPropertyChanged(nameof(SelectedPropertyPath));
+        OnPropertyChanged(nameof(CanSave));
         if (product.Price is > 0)
         {
             MaximumAmount = product.Price.Value;
@@ -167,7 +187,6 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     public OrderTask BuildTask()
     {
         if (!CanSave ||
-            SelectedSku is null ||
             !TryParseScheduledAt(out var scheduledAt) ||
             !TryParseQuantity(out var quantity) ||
             !TryParseMaximumAmount(out var maximumAmount))
@@ -180,15 +199,38 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             throw new InvalidOperationException(error);
         }
 
+        var productId = string.IsNullOrWhiteSpace(ProductId) ? link!.ProductId : ProductId;
+        if (HasDynamicProperties)
+        {
+            return OrderTask.Create(
+                link!.Uri.AbsoluteUri,
+                productId,
+                SelectedPropertyPath,
+                quantity,
+                maximumAmount,
+                AddressSummary.Trim(),
+                scheduledAt);
+        }
+
         return OrderTask.Create(
             link!.Uri.AbsoluteUri,
-            string.IsNullOrWhiteSpace(ProductId) ? link.ProductId : ProductId,
-            SelectedSku.Id,
+            productId,
+            SelectedSku!.Id,
             SelectedSku.Text,
             quantity,
             maximumAmount,
             AddressSummary.Trim(),
             scheduledAt);
+    }
+
+    private bool HasCompleteProductSelection() => HasDynamicProperties
+        ? PropertyGroups.All(group => group.SelectedOption is not null)
+        : SelectedSku is { Disabled: false };
+
+    private void OnPropertySelectionChanged()
+    {
+        OnPropertyChanged(nameof(SelectedPropertyPath));
+        OnPropertyChanged(nameof(CanSave));
     }
 
     private bool TryParseScheduledAt(out DateTimeOffset value)

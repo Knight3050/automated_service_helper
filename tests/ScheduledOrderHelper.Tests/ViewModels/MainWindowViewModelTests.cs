@@ -132,7 +132,7 @@ public sealed class MainWindowViewModelTests
         var viewModel = new MainWindowViewModel(clock, TimeZoneInfo.FindSystemTimeZoneById("China Standard Time"))
         {
             ProductUrl = "https://detail.tmall.com/item.htm?id=1046554919824",
-            ScheduledAtText = "2026-08-08 10:00",
+            ScheduledAtText = "2026-08-08 10:00:00",
             AddressSummary = "上海市 **路"
         };
         viewModel.ApplyProduct(new ProductPageState
@@ -165,7 +165,7 @@ public sealed class MainWindowViewModelTests
         var viewModel = new MainWindowViewModel(clock, TimeZoneInfo.FindSystemTimeZoneById("China Standard Time"))
         {
             ProductUrl = "https://detail.tmall.com/item.htm?id=1046554919824",
-            ScheduledAtText = "2026-08-08 10:00",
+            ScheduledAtText = "2026-08-08 10:00:00",
             AddressSummary = "上海市***路"
         };
         viewModel.ApplyProduct(new ProductPageState
@@ -216,7 +216,7 @@ public sealed class MainWindowViewModelTests
         Assert.False(viewModel.CanSave);
         viewModel.ProductUrl = "https://detail.tmall.com/item.htm?id=1046554919824";
         viewModel.Quantity = 1;
-        viewModel.ScheduledAtText = "2026-08-08 10:00";
+        viewModel.ScheduledAtText = "2026-08-08 10:00:00";
         viewModel.AddressSummary = "上海市***路";
         viewModel.ApplyProduct(new ProductPageState
         {
@@ -237,7 +237,7 @@ public sealed class MainWindowViewModelTests
         {
             ProductUrl = "https://detail.tmall.com/item.htm?id=1046554919824",
             Quantity = 1,
-            ScheduledAtText = "2026-08-08 10:00",
+            ScheduledAtText = "2026-08-08 10:00:00",
             AddressSummary = "上海市***路",
             HasActiveTask = true
         };
@@ -261,7 +261,7 @@ public sealed class MainWindowViewModelTests
             ProductUrl = "https://detail.tmall.com/item.htm?id=1046554919824",
             ProductId = "1046554919824",
             Quantity = 1,
-            ScheduledAtText = "2026-08-08 10:00",
+            ScheduledAtText = "2026-08-08 10:00:00",
             AddressSummary = "上海市***路"
         };
         viewModel.ApplyProduct(new ProductPageState
@@ -279,6 +279,31 @@ public sealed class MainWindowViewModelTests
     }
 
     [Fact]
+    public void BuildTask_DateTimePickerValue_PreservesSelectedSeconds()
+    {
+        var clock = new FakeClock(new DateTimeOffset(2026, 8, 8, 1, 0, 0, TimeSpan.Zero));
+        var viewModel = new MainWindowViewModel(clock, TimeZoneInfo.FindSystemTimeZoneById("China Standard Time"))
+        {
+            ProductUrl = "https://detail.tmall.com/item.htm?id=1046554919824",
+            Quantity = 1,
+            ScheduledLocalTime = new DateTime(2026, 8, 8, 10, 0, 37),
+            AddressSummary = "上海市***路"
+        };
+        viewModel.ApplyProduct(new ProductPageState
+        {
+            ProductId = "1046554919824",
+            Title = "测试商品",
+            Price = 299m,
+            SkuOptions = [new SkuOption("sku-red", "红色", false, true)]
+        });
+
+        var task = viewModel.BuildTask();
+
+        Assert.Equal(new DateTimeOffset(2026, 8, 8, 10, 0, 37, TimeSpan.FromHours(8)), task.ScheduledAt);
+        Assert.Equal("2026-08-08 10:00:37", viewModel.ScheduledAtDisplay);
+    }
+
+    [Fact]
     public void CanSave_InvalidDisplayedNumber_DoesNotUsePreviousNumericValue()
     {
         var clock = new FakeClock(new DateTimeOffset(2026, 8, 8, 1, 0, 0, TimeSpan.Zero));
@@ -286,7 +311,7 @@ public sealed class MainWindowViewModelTests
         {
             ProductUrl = "https://detail.tmall.com/item.htm?id=1046554919824",
             Quantity = 1,
-            ScheduledAtText = "2026-08-08 10:00",
+            ScheduledAtText = "2026-08-08 10:00:00",
             AddressSummary = "上海市***路"
         };
         viewModel.ApplyProduct(new ProductPageState

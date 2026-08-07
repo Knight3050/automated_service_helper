@@ -8,6 +8,7 @@ using ScheduledOrderHelper.App.Services;
 using ScheduledOrderHelper.App.Storage;
 using ScheduledOrderHelper.App.ViewModels;
 using ScheduledOrderHelper.App.Views;
+using Forms = System.Windows.Forms;
 
 namespace ScheduledOrderHelper.App;
 
@@ -22,6 +23,7 @@ public partial class MainWindow : Window
     private readonly OrderTaskCoordinator _coordinator;
     private readonly TrayIconService _trayIcon;
     private readonly PowerModeMonitor _powerModeMonitor;
+    private readonly Forms.DateTimePicker _scheduledAtPicker;
     private OrderTask? _activeTask;
     private CancellationTokenSource? _taskCancellation;
     private bool _allowExit;
@@ -33,6 +35,10 @@ public partial class MainWindow : Window
         _clock = new SystemClock();
         _repository = new JsonTaskRepository(paths.TaskStoreFile);
         _viewModel = new MainWindowViewModel(_clock);
+        _scheduledAtPicker = ScheduledDateTimePickerFactory.Create();
+        _scheduledAtPicker.Value = _viewModel.ScheduledLocalTime;
+        _scheduledAtPicker.ValueChanged += ScheduledAtPicker_ValueChanged;
+        ScheduledAtHost.Child = _scheduledAtPicker;
         _browser = new WebView2BrowserSession(BrowserView, paths.WebView2DataDirectory);
         _priceCoordinator = new ProductPriceCoordinator(_browser, _viewModel);
         _viewModel.PriceResolutionRequested += ViewModel_PriceResolutionRequested;
@@ -111,6 +117,7 @@ public partial class MainWindow : Window
             }
 
             _viewModel.ApplyProduct(result.Data!);
+            SetScheduledAtPickerValue(_viewModel.ScheduledLocalTime);
         }
         catch (Exception exception)
         {
@@ -138,7 +145,7 @@ public partial class MainWindow : Window
             }
 
             _activeTask = task;
-            _viewModel.StatusText = $"任务已保存，将在 {task.ScheduledAt:yyyy-MM-dd HH:mm zzz} 开始。";
+            _viewModel.StatusText = $"任务已保存，将在 {task.ScheduledAt:yyyy-MM-dd HH:mm:ss zzz} 开始。";
             StartTask(task);
         }
         catch (Exception exception)
@@ -300,7 +307,7 @@ public partial class MainWindow : Window
         ShowFromTray();
         _viewModel.StatusText = _activeTask is null
             ? "当前没有活动任务。"
-            : $"任务状态：{_activeTask.Status}，计划时间：{_activeTask.ScheduledAt:yyyy-MM-dd HH:mm zzz}。";
+            : $"任务状态：{_activeTask.Status}，计划时间：{_activeTask.ScheduledAt:yyyy-MM-dd HH:mm:ss zzz}。";
     }
 
     private void RequestExit()
@@ -324,6 +331,7 @@ public partial class MainWindow : Window
             _taskCancellation?.Cancel();
             _viewModel.PriceResolutionRequested -= ViewModel_PriceResolutionRequested;
             _priceCoordinator.Dispose();
+            _scheduledAtPicker.ValueChanged -= ScheduledAtPicker_ValueChanged;
             _powerModeMonitor.Dispose();
             _trayIcon.Dispose();
             System.Windows.Application.Current.Shutdown();
@@ -340,5 +348,16 @@ public partial class MainWindow : Window
         }
 
         await _priceCoordinator.ResolveAsync(request, CancellationToken.None);
+    }
+
+    private void ScheduledAtPicker_ValueChanged(object? sender, EventArgs e) =>
+        _viewModel.ScheduledLocalTime = _scheduledAtPicker.Value;
+
+    private void SetScheduledAtPickerValue(DateTime value)
+    {
+        if (value >= _scheduledAtPicker.MinDate && value <= _scheduledAtPicker.MaxDate)
+        {
+            _scheduledAtPicker.Value = value;
+        }
     }
 }

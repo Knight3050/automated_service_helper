@@ -33,6 +33,8 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     {
         _clock = clock;
         _timeZone = timeZone ?? TimeZoneInfo.Local;
+        var initial = TimeZoneInfo.ConvertTime(_clock.UtcNow, _timeZone).DateTime.AddMinutes(5);
+        _scheduledAtText = initial.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -100,8 +102,26 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         {
             SetField(ref _scheduledAtText, value);
             OnPropertyChanged(nameof(ScheduledAtError));
+            OnPropertyChanged(nameof(ScheduledLocalTime));
+            OnPropertyChanged(nameof(ScheduledAtDisplay));
         }
     }
+
+    public DateTime ScheduledLocalTime
+    {
+        get => DateTime.TryParseExact(
+            ScheduledAtText.Trim(),
+            "yyyy-MM-dd HH:mm:ss",
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.None,
+            out var value)
+            ? value
+            : default;
+        set => ScheduledAtText = DateTime.SpecifyKind(value, DateTimeKind.Unspecified)
+            .ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+    }
+
+    public string ScheduledAtDisplay => ScheduledAtText;
 
     public decimal MaximumAmount => TryParseMaximumAmount(out var value) ? value : 0;
 
@@ -158,7 +178,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
     public string ScheduledAtError => TryParseScheduledAt(out var value) && value > _clock.UtcNow
         ? string.Empty
-        : "请输入有效的未来时间（yyyy-MM-dd HH:mm）。";
+        : "请选择有效的未来时间（yyyy-MM-dd HH:mm:ss）。";
 
     public string AddressSummary
     {
@@ -223,8 +243,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
         if (product.ParsedSaleTime is not null)
         {
-            ScheduledAtText = TimeZoneInfo.ConvertTime(product.ParsedSaleTime.Value, _timeZone)
-                .ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+            ScheduledLocalTime = TimeZoneInfo.ConvertTime(product.ParsedSaleTime.Value, _timeZone).DateTime;
         }
         StatusText = product.SoldOut ? "商品当前显示售罄。" : "商品信息已读取，请逐项确认。";
     }
@@ -311,7 +330,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         value = default;
         if (!DateTime.TryParseExact(
                 ScheduledAtText.Trim(),
-                "yyyy-MM-dd HH:mm",
+                "yyyy-MM-dd HH:mm:ss",
                 CultureInfo.InvariantCulture,
                 DateTimeStyles.None,
                 out var localTime))
@@ -319,14 +338,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             return false;
         }
 
-        localTime = DateTime.SpecifyKind(localTime, DateTimeKind.Unspecified);
-        if (_timeZone.IsInvalidTime(localTime) || _timeZone.IsAmbiguousTime(localTime))
-        {
-            return false;
-        }
-
-        value = new DateTimeOffset(localTime, _timeZone.GetUtcOffset(localTime));
-        return true;
+        return ScheduledTimeValue.TryConvert(localTime, _timeZone, out value);
     }
 
     private bool TryParseQuantity(out int value) =>

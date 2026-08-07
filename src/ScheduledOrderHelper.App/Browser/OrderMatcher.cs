@@ -35,7 +35,10 @@ public static class OrderMatcher
             order.CreatedAt is null ||
             string.IsNullOrWhiteSpace(order.SkuText) ||
             order.Quantity is null ||
-            order.Amount is null);
+            order.Amount is null ||
+            (task.PropertySelections.Count > 0 &&
+             PropertyEvidenceMatcher.ContainsAny(order.SkuText!, task.PropertySelections) &&
+             !PropertyEvidenceMatcher.ContainsAll(order.SkuText!, task.PropertySelections)));
 
         if (hasIncompleteEvidence)
         {
@@ -44,12 +47,12 @@ public static class OrderMatcher
 
         var candidates = relevantNewOrders
             .Where(order => order.CreatedAt >= task.ScheduledAt)
-            .Where(order => string.IsNullOrWhiteSpace(order.SkuId) ||
+            .Where(order => task.PropertySelections.Count > 0 ||
+                            string.IsNullOrWhiteSpace(order.SkuId) ||
                             string.Equals(order.SkuId, task.SkuId, StringComparison.Ordinal))
-            .Where(order => string.Equals(
-                Normalize(order.SkuText!),
-                Normalize(task.SkuText),
-                StringComparison.Ordinal))
+            .Where(order => task.PropertySelections.Count > 0
+                ? PropertyEvidenceMatcher.MatchesInOrder(order.SkuText!, task.PropertySelections)
+                : string.Equals(Normalize(order.SkuText!), Normalize(task.SkuText), StringComparison.Ordinal))
             .Where(order => order.Quantity == task.Quantity)
             .Where(order => order.Amount is > 0 && order.Amount <= task.MaximumAmount)
             .ToList();

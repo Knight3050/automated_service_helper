@@ -27,6 +27,11 @@
     const values = [...new Set(matches.map(element => normalizeText(element.value || element.textContent)).filter(Boolean))];
     return values.length === 1 ? values[0] : "";
   };
+  const joinedText = (root, selector) => [...root.querySelectorAll(selector)]
+    .filter(isVisible)
+    .map(element => normalizeText(element.value || element.textContent))
+    .filter(Boolean)
+    .join(" / ");
 
   const collectDocument = () => [...document.querySelectorAll("[data-order-card], [class*='OrderItem'], [class*='order-item']")]
     .filter(isVisible)
@@ -43,7 +48,7 @@
         orderId: card.dataset.orderId || orderIdMatch?.[1] || "",
         productId,
         skuId: card.querySelector("[data-sku-id]")?.dataset.skuId || null,
-        skuText: firstText(card, "[data-sku], [class*='Sku'], [class*='sku']") || null,
+        skuText: joinedText(card, "[data-property-text], [data-sku], [class*='Sku'], [class*='sku']") || null,
         quantityText: firstText(card, "[data-quantity], [class*='Quantity'], [class*='quantity']"),
         amountText: firstText(card, "[data-order-amount], [class*='Amount'], [class*='amount']"),
         createdAtText: card.dataset.createdAt || firstText(card, "[data-created-at], time")

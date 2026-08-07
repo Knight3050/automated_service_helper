@@ -5,6 +5,21 @@ namespace ScheduledOrderHelper.Tests.Browser;
 
 public sealed class CheckoutGuardTests
 {
+    [Fact]
+    public void CanSubmit_DynamicPropertiesAcceptsCompleteOrderedEvidence()
+    {
+        var state = CreateCheckout(skuText: "颜色分类：Vlog套装 / 套餐：随心换2年版");
+
+        Assert.True(CheckoutGuard.CanSubmit(state, CreateDynamicTask()));
+    }
+
+    [Fact]
+    public void CanSubmit_DynamicPropertiesRejectsMissingOrReversedEvidence()
+    {
+        Assert.False(CheckoutGuard.CanSubmit(CreateCheckout(skuText: "Vlog套装"), CreateDynamicTask()));
+        Assert.False(CheckoutGuard.CanSubmit(CreateCheckout(skuText: "随心换2年版 / Vlog套装"), CreateDynamicTask()));
+    }
+
     [Theory]
     [InlineData(299.00, true)]
     [InlineData(299.01, false)]
@@ -61,6 +76,18 @@ public sealed class CheckoutGuardTests
         "1046554919824",
         "sku-red",
         "红色",
+        1,
+        299m,
+        "上海市***路",
+        new DateTimeOffset(2026, 8, 8, 10, 0, 0, TimeSpan.FromHours(8)));
+
+    private static OrderTask CreateDynamicTask() => OrderTask.Create(
+        "https://detail.tmall.com/item.htm?id=1046554919824",
+        "1046554919824",
+        [
+            new ProductPropertySelection("color", "颜色分类", "vlog", "Vlog套装"),
+            new ProductPropertySelection("plan", "套餐", "care-2", "随心换2年版")
+        ],
         1,
         299m,
         "上海市***路",

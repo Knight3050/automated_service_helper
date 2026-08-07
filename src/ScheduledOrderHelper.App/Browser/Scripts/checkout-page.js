@@ -16,14 +16,36 @@
     const values = [...new Set(visibleElements(selector).map(element => normalizeText(element.value || element.textContent)).filter(Boolean))];
     return { value: values.length === 1 ? values[0] : "", ambiguous: values.length > 1 };
   };
+  const joinedText = (root, selector) => {
+    if (!root) return { value: "", ambiguous: true };
+    const values = [...root.querySelectorAll(selector)]
+      .filter(isVisible)
+      .map(element => normalizeText(element.value || element.textContent))
+      .filter(Boolean);
+    return { value: values.join(" / "), ambiguous: values.length === 0 };
+  };
   const findSubmitButtons = () => visibleElements("button, [role='button'], [data-submit-order]")
     .filter(element => normalizeText(element.textContent) === "提交订单" || element.hasAttribute("data-submit-order"));
 
   const collectDocument = () => {
     const product = document.body?.dataset.productId || new URL(window.location.href).searchParams.get("id") || "";
-    const sku = textOfOne("[data-sku], [class*='Sku'], [class*='sku']");
-    const quantity = textOfOne("[data-quantity], input[name*='quantity'], input[name*='amount']");
-    const amount = textOfOne("[data-order-amount], [class*='Pay'], [class*='pay']");
+    const itemScopes = visibleElements("[data-checkout-item], [class*='OrderItem'], [class*='order-item'], [class*='ItemInfo']");
+    const itemRoot = itemScopes.length === 1 ? itemScopes[0] : itemScopes.length === 0 ? document.body : null;
+    const sku = joinedText(itemRoot, "[data-property-text], [data-sku], [class*='Sku'], [class*='sku']");
+    const quantity = itemRoot
+      ? (() => {
+          const values = [...new Set([...itemRoot.querySelectorAll("[data-quantity], input[name*='quantity'], input[name*='amount']")]
+            .filter(isVisible).map(element => normalizeText(element.value || element.textContent)).filter(Boolean))];
+          return { value: values.length === 1 ? values[0] : "", ambiguous: values.length !== 1 };
+        })()
+      : { value: "", ambiguous: true };
+    const amount = itemRoot
+      ? (() => {
+          const values = [...new Set([...itemRoot.querySelectorAll("[data-order-amount], [class*='Pay'], [class*='pay']")]
+            .filter(isVisible).map(element => normalizeText(element.value || element.textContent)).filter(Boolean))];
+          return { value: values.length === 1 ? values[0] : "", ambiguous: values.length !== 1 };
+        })()
+      : { value: "", ambiguous: true };
     const address = textOfOne("[data-address-summary], [class*='Address'], [class*='address']");
     const submitButtons = findSubmitButtons();
     return {
@@ -36,7 +58,7 @@
       canSubmit: submitButtons.length === 1 &&
         submitButtons[0].disabled !== true &&
         submitButtons[0].getAttribute("aria-disabled") !== "true",
-      ambiguous: sku.ambiguous || quantity.ambiguous || amount.ambiguous || address.ambiguous || submitButtons.length !== 1,
+      ambiguous: itemScopes.length > 1 || sku.ambiguous || quantity.ambiguous || amount.ambiguous || address.ambiguous || submitButtons.length !== 1,
       submitButton: submitButtons.length === 1 ? submitButtons[0] : null
     };
   };

@@ -6,6 +6,42 @@ namespace ScheduledOrderHelper.Tests.Browser;
 public sealed class OrderMatcherTests
 {
     [Fact]
+    public void Match_DynamicPropertiesCompleteOrderedEvidence_ReturnsUniqueMatch()
+    {
+        var task = CreateDynamicTask();
+        var candidate = new PendingOrder("new-1", task.ProductId, null,
+            "颜色分类：Vlog套装\n套餐：随心换2年版", 1, 299m, task.ScheduledAt.AddSeconds(1));
+
+        var result = OrderMatcher.Match(OrderSnapshot.Empty, [candidate], task);
+
+        Assert.Equal(OrderMatchKind.UniqueMatch, result.Kind);
+    }
+
+    [Fact]
+    public void Match_DynamicPropertiesMissingOneOption_ReturnsAmbiguous()
+    {
+        var task = CreateDynamicTask();
+        var candidate = new PendingOrder("new-1", task.ProductId, null,
+            "Vlog套装", 1, 299m, task.ScheduledAt.AddSeconds(1));
+
+        var result = OrderMatcher.Match(OrderSnapshot.Empty, [candidate], task);
+
+        Assert.Equal(OrderMatchKind.Ambiguous, result.Kind);
+    }
+
+    [Fact]
+    public void Match_DynamicPropertiesReversedOrder_ReturnsNoMatch()
+    {
+        var task = CreateDynamicTask();
+        var candidate = new PendingOrder("new-1", task.ProductId, null,
+            "随心换2年版 / Vlog套装", 1, 299m, task.ScheduledAt.AddSeconds(1));
+
+        var result = OrderMatcher.Match(OrderSnapshot.Empty, [candidate], task);
+
+        Assert.Equal(OrderMatchKind.NoMatch, result.Kind);
+    }
+
+    [Fact]
     public void Match_OldOrderAndOneNewExactOrder_ReturnsUniqueNewOrder()
     {
         var task = CreateTask();
@@ -127,5 +163,17 @@ public sealed class OrderMatcherTests
         1,
         299m,
         "上海市***路",
+        new DateTimeOffset(2026, 8, 8, 10, 0, 0, TimeSpan.FromHours(8)));
+
+    private static OrderTask CreateDynamicTask() => OrderTask.Create(
+        "https://detail.tmall.com/item.htm?id=1046554919824",
+        "1046554919824",
+        [
+            new ProductPropertySelection("color", "颜色分类", "vlog", "Vlog套装"),
+            new ProductPropertySelection("plan", "套餐", "care-2", "随心换2年版")
+        ],
+        1,
+        299m,
+        "上海市 **路",
         new DateTimeOffset(2026, 8, 8, 10, 0, 0, TimeSpan.FromHours(8)));
 }

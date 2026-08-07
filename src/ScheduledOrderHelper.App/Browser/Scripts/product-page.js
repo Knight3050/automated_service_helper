@@ -194,6 +194,104 @@
 
     if (input?.action === "beginPurchase") {
       const task = input.task || {};
+      const requestedProperties = Array.isArray(task.propertySelections) ? task.propertySelections : [];
+      if (requestedProperties.length > 0) {
+        const readPath = () => {
+          const main = findMainPurchaseRegion();
+          if (!main.ok) return { ok: false, message: main.message };
+          const grouped = collectPropertyGroups(main.region);
+          if (!grouped.ok) return { ok: false, message: grouped.message };
+          return { ok: true, region: main.region, groups: grouped.groups, message: "" };
+        };
+        const failPath = message => ({
+          ok: false,
+          data: null,
+          error: { kind: "ambiguous", message }
+        });
+        const normalizedPath = requestedProperties.map(selection => ({
+          groupKey: String(selection.groupKey || ""),
+          groupName: normalizeText(selection.groupName),
+          optionId: String(selection.optionId || ""),
+          optionText: normalizeText(selection.optionText)
+        }));
+        const quantity = Number(task.quantity);
+        if (String(task.productId || "") !== productId ||
+            normalizedPath.some(selection => !selection.groupKey || !selection.groupName || !selection.optionId || !selection.optionText) ||
+            !Number.isInteger(quantity) || quantity < 1 || soldOut ||
+            window.__scheduledOrderPurchaseConsumed === true) {
+          return failPath("无法唯一确认商品、属性路径和数量。");
+        }
+
+        const selectedProperties = [];
+        for (let index = 0; index < normalizedPath.length; index++) {
+          const requested = normalizedPath[index];
+          const snapshot = readPath();
+          if (!snapshot.ok || snapshot.groups.length !== normalizedPath.length) {
+            return failPath(snapshot.message || "商品属性组数量与已确认任务不一致。");
+          }
+          const group = snapshot.groups[index];
+          if (group.key !== requested.groupKey || normalizeText(group.name) !== requested.groupName) {
+            return failPath("商品属性组顺序或标识与已确认任务不一致。");
+          }
+          const matches = group.options.filter(option =>
+            option.id === requested.optionId && normalizeText(option.text) === requested.optionText);
+          if (matches.length !== 1) return failPath("无法唯一定位已确认的商品属性选项。");
+          const target = matches[0];
+          if (target.disabled) {
+            return {
+              ok: true,
+              data: {
+                clicked: false,
+                selectedSkuId: String(task.skuId || ""),
+                quantity,
+                selectedProperties
+              },
+              error: null
+            };
+          }
+          if (!target.selected) target.element.click();
+
+          const verified = readPath();
+          if (!verified.ok || verified.groups.length !== normalizedPath.length) {
+            return failPath(verified.message || "点击属性后无法重新确认主购买区域。");
+          }
+          const verifiedGroup = verified.groups[index];
+          const verifiedTargets = verifiedGroup.options.filter(option =>
+            option.id === requested.optionId && normalizeText(option.text) === requested.optionText && option.selected);
+          if (verifiedGroup.key !== requested.groupKey ||
+              normalizeText(verifiedGroup.name) !== requested.groupName ||
+              verifiedTargets.length !== 1) {
+            return failPath("点击属性后页面没有唯一选中已确认选项。");
+          }
+          selectedProperties.push(requested);
+        }
+
+        const finalSource = collectDocument();
+        if (finalSource.contractError || Number(finalSource.buyButtonCount) !== 1) {
+          return failPath(finalSource.contractError || "无法唯一确认主购买区域的立即购买按钮。");
+        }
+        if (finalSource.quantityInput) {
+          finalSource.quantityInput.value = String(quantity);
+          finalSource.quantityInput.dispatchEvent(new Event("input", { bubbles: true }));
+          finalSource.quantityInput.dispatchEvent(new Event("change", { bubbles: true }));
+        } else if (quantity !== 1) {
+          return failPath("无法确认商品数量输入框。");
+        }
+
+        window.__scheduledOrderPurchaseConsumed = true;
+        finalSource.buyButton.click();
+        return {
+          ok: true,
+          data: {
+            clicked: true,
+            selectedSkuId: String(task.skuId || ""),
+            quantity,
+            selectedProperties
+          },
+          error: null
+        };
+      }
+
       const candidates = skuOptions.filter(option =>
         option.id === String(task.skuId || "") && option.text === normalizeText(task.skuText));
       const quantity = Number(task.quantity);

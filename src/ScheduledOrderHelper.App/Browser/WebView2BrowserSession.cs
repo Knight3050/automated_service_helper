@@ -151,6 +151,11 @@ public sealed class WebView2BrowserSession : IBrowserSession
                 return purchase;
             }
 
+            if (purchase.Data?.Clicked != true)
+            {
+                return purchase;
+            }
+
             var deadline = DateTimeOffset.UtcNow.AddSeconds(15);
             while (DateTimeOffset.UtcNow < deadline)
             {

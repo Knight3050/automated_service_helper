@@ -27,6 +27,8 @@ internal sealed class FakeBrowserSession : IBrowserSession
 
     public int NavigationCalls { get; private set; }
 
+    public IList<Uri> NavigationHistory { get; } = new List<Uri>();
+
     public ISet<int> NavigationFailures { get; } = new HashSet<int>();
 
     public bool ThrowOnLoginCheck { get; set; }
@@ -43,6 +45,7 @@ internal sealed class FakeBrowserSession : IBrowserSession
     public Task NavigateAsync(Uri uri, CancellationToken cancellationToken)
     {
         NavigationCalls++;
+        NavigationHistory.Add(uri);
         return NavigationFailures.Contains(NavigationCalls)
             ? Task.FromException(new InvalidOperationException("simulated navigation failure"))
             : Task.CompletedTask;

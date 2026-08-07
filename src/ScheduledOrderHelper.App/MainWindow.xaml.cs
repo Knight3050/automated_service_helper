@@ -20,6 +20,7 @@ public partial class MainWindow : Window
     private readonly MainWindowViewModel _viewModel;
     private readonly WebView2BrowserSession _browser;
     private readonly ProductPriceCoordinator _priceCoordinator;
+    private readonly ProductSetupWorkflow _productSetupWorkflow;
     private readonly OrderTaskCoordinator _coordinator;
     private readonly TrayIconService _trayIcon;
     private readonly PowerModeMonitor _powerModeMonitor;
@@ -41,6 +42,7 @@ public partial class MainWindow : Window
         ScheduledAtHost.Child = _scheduledAtPicker;
         _browser = new WebView2BrowserSession(BrowserView, paths.WebView2DataDirectory);
         _priceCoordinator = new ProductPriceCoordinator(_browser, _viewModel);
+        _productSetupWorkflow = new ProductSetupWorkflow(_browser);
         _viewModel.PriceResolutionRequested += ViewModel_PriceResolutionRequested;
         var notifications = new DesktopNotificationService(new WpfAlertPresenter(this));
         var diagnostics = new FileDiagnosticLogger(paths.LogDirectory);
@@ -98,6 +100,12 @@ public partial class MainWindow : Window
 
     private async void ReadProduct_Click(object sender, RoutedEventArgs e)
     {
+        if (_activeTask is not null)
+        {
+            _viewModel.StatusText = "已有活动任务，不能重新读取商品或默认地址。";
+            return;
+        }
+
         if (!TaobaoUrlPolicy.TryNormalize(_viewModel.ProductUrl, out var link, out var error))
         {
             _viewModel.StatusText = error;
@@ -107,17 +115,24 @@ public partial class MainWindow : Window
         try
         {
             _priceCoordinator.Cancel();
-            _viewModel.StatusText = "正在读取商品页面…";
-            await _browser.NavigateAsync(link!.Uri, CancellationToken.None);
-            var result = await _browser.ReadProductAsync(CancellationToken.None);
+            _viewModel.StatusText = "正在读取商品和登录账号的默认地址…";
+            var result = await _productSetupWorkflow.RunAsync(link!.Uri, CancellationToken.None);
             if (!result.Ok)
             {
                 _viewModel.StatusText = result.Error!.Message;
                 return;
             }
 
-            _viewModel.ApplyProduct(result.Data!);
+            _viewModel.ApplyProduct(result.Data!.Product);
+            if (!string.IsNullOrWhiteSpace(result.Data.DefaultAddress))
+            {
+                _viewModel.AddressSummary = result.Data.DefaultAddress;
+            }
             SetScheduledAtPickerValue(_viewModel.ScheduledLocalTime);
+            if (!string.IsNullOrWhiteSpace(result.Data.AddressWarning))
+            {
+                _viewModel.StatusText = result.Data.AddressWarning;
+            }
         }
         catch (Exception exception)
         {

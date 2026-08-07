@@ -83,6 +83,18 @@
     const classNames = String(element.className || "").split(/\s+/).filter(Boolean).slice(0, 2).join(".");
     return `${element.tagName.toLowerCase()}${classNames ? `.${classNames}` : ""}${element.getAttribute("role") ? `[role=${element.getAttribute("role")}]` : ""}`;
   };
+  const isReferencePrice = (element, boundary) => {
+    for (let current = element; current && current !== boundary.parentElement; current = current.parentElement) {
+      const marker = normalizeText(`${current.className || ""} ${current.getAttribute("data-price-type") || ""}`);
+      const style = window.getComputedStyle(current);
+      if (/original|originPrice|oldPrice|marketPrice|referencePrice|comparePrice|line.?through|deletePrice/i.test(marker) ||
+          /line-through/i.test(`${style.textDecoration || ""} ${style.textDecorationLine || ""}`)) {
+        return true;
+      }
+      if (current === boundary) break;
+    }
+    return false;
+  };
   const mainPurchaseDiagnostics = () => {
     const semanticBuyElements = [...document.querySelectorAll("button, [role='button'], a, div, span")]
       .filter(isVisible)
@@ -321,12 +333,18 @@
 
       const finalSnapshot = readPricingPath();
       if (!finalSnapshot.ok) return failPrice(finalSnapshot.message);
-      const priceValues = [...new Set([...finalSnapshot.region.querySelectorAll("[data-price], [class*='Price'], [class*='price']")]
+      const priceCandidates = [...finalSnapshot.region.querySelectorAll("[data-price], [class*='Price'], [class*='price']")]
         .filter(isVisible)
-        .map(element => parseMoney(element.textContent))
-        .filter(value => value !== null && value > 0))];
+        .filter(element => !isReferencePrice(element, finalSnapshot.region))
+        .map(element => ({ element, value: parseMoney(element.textContent) }))
+        .filter(candidate => candidate.value !== null && candidate.value > 0);
+      const priceValues = [...new Set(priceCandidates.map(candidate => candidate.value))];
       if (priceValues.length !== 1) {
-        return failPrice("无法唯一确认所选属性组合的单价。");
+        const diagnostic = priceCandidates
+          .slice(0, 12)
+          .map(candidate => `${describeElement(candidate.element)}:${candidate.value}`)
+          .join(",");
+        return failPrice(`无法唯一确认所选属性组合的单价（价格候选=${diagnostic || "0"}）。`);
       }
 
       return {

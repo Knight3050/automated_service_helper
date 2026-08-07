@@ -32,6 +32,25 @@
         element.getAttribute("data-default") === "true" ||
         normalizeText(element.textContent) === "默认地址");
   };
+  const diagnostics = () => {
+    const markers = [...document.querySelectorAll("[class]")]
+      .filter(isVisible)
+      .filter(element => /address|receiver|deliver/i.test(String(element.className || "")))
+      .map(element => `${element.tagName.toLowerCase()}.${String(element.className || "").split(/\s+/).filter(Boolean).slice(0, 2).join(".")}`)
+      .filter((value, index, values) => values.indexOf(value) === index)
+      .slice(0, 12);
+    const iframeOrigins = [...document.querySelectorAll("iframe")]
+      .map(frame => {
+        try {
+          const frameUrl = new URL(frame.src, window.location.href);
+          return `${frameUrl.hostname}${frameUrl.pathname}`;
+        } catch {
+          return "invalid";
+        }
+      })
+      .slice(0, 4);
+    return `页面=${window.location.hostname}${window.location.pathname};结构=${markers.join(",") || "0"};iframe=${iframeOrigins.join(",") || "0"}`;
+  };
 
   try {
     const url = new URL(window.location.href);
@@ -40,6 +59,13 @@
         ok: false,
         data: null,
         error: { kind: "unsupported", message: "当前页面不是受支持的淘宝收货地址页面。" }
+      };
+    }
+    if (url.hostname === "login.taobao.com" || url.hostname.endsWith(".login.taobao.com")) {
+      return {
+        ok: false,
+        data: null,
+        error: { kind: "loginRequired", message: "默认地址页面需要重新登录淘宝。" }
       };
     }
 
@@ -51,7 +77,7 @@
       return {
         ok: false,
         data: null,
-        error: { kind: "ambiguous", message: "无法唯一确认登录账号的默认收货地址。" }
+        error: { kind: "ambiguous", message: `无法唯一确认登录账号的默认收货地址（${diagnostics()}）。` }
       };
     }
 
@@ -68,7 +94,7 @@
       return {
         ok: false,
         data: null,
-        error: { kind: "ambiguous", message: "默认收货地址摘要缺失或无法唯一确认。" }
+        error: { kind: "ambiguous", message: `默认收货地址摘要缺失或无法唯一确认（${diagnostics()}）。` }
       };
     }
 

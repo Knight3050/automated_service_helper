@@ -42,6 +42,20 @@ public sealed class ProductPricingScriptTests
     }
 
     [Fact]
+    public async Task ResolvePrice_CurrentAndStruckOriginalPrice_ReturnsCurrentPrice()
+    {
+        var output = await RunAsync("pricing-current-and-original");
+        using var document = JsonDocument.Parse(output);
+        var root = document.RootElement;
+        var result = PageScriptRunner.Deserialize<ProductPriceResult>(root.GetProperty("result").GetRawText());
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal(399m, result.Data!.UnitPrice);
+        Assert.Equal(0, root.GetProperty("purchaseClicks").GetInt32());
+        Assert.Equal(0, root.GetProperty("floatingClicks").GetInt32());
+    }
+
+    [Fact]
     public async Task ResolvePrice_DisabledTarget_ReturnsAmbiguousWithoutAnyClick()
     {
         var output = await RunAsync("pricing-disabled");

@@ -161,6 +161,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
         _currentUnitPrice = null;
         _priceResolutionError = message.Trim();
+        StatusText = _priceResolutionError;
         RecalculateMaximumAmount();
         OnPropertyChanged(nameof(MaximumAmountError));
         return true;

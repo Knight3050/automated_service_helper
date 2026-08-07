@@ -61,6 +61,7 @@ public sealed class ProductPriceCoordinatorTests
 
         Assert.Equal(string.Empty, viewModel.MaximumAmountText);
         Assert.Equal("无法唯一确认所选属性组合的单价。", viewModel.MaximumAmountError);
+        Assert.Equal(viewModel.MaximumAmountError, viewModel.StatusText);
         Assert.False(viewModel.CanSave);
     }
 

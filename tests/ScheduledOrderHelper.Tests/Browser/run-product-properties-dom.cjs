@@ -20,6 +20,7 @@ if (process.argv[4] === "portal-groups") {
 }
 if (process.argv[4] === "pricing-exact" ||
     process.argv[4] === "pricing-ambiguous" ||
+    process.argv[4] === "pricing-current-and-original" ||
     process.argv[4] === "pricing-disabled") {
   const clickOrder = [];
   let purchaseClicks = 0;
@@ -42,6 +43,13 @@ if (process.argv[4] === "pricing-exact" ||
     duplicatePrice.dataset.price = "";
     duplicatePrice.textContent = "¥499.00";
     dom.window.document.querySelector("[data-main-purchase]").append(duplicatePrice);
+  }
+  if (process.argv[4] === "pricing-current-and-original") {
+    const originalPrice = dom.window.document.createElement("span");
+    originalPrice.className = "originalPrice--Fixture";
+    originalPrice.style.textDecoration = "line-through";
+    originalPrice.textContent = "楼499.00";
+    dom.window.document.querySelector("[data-main-purchase]").append(originalPrice);
   }
   dom.window.document.querySelector("[data-buy-now]").addEventListener("click", () => purchaseClicks++);
   dom.window.document.querySelector("[data-floating-sku] button").addEventListener("click", () => floatingClicks++);

@@ -37,7 +37,22 @@ public sealed class AddressPageScriptTests
         Assert.Equal(0, root.GetProperty("clicks").GetInt32());
     }
 
-    private static async Task<string> RunAsync(string fixture)
+    [Fact]
+    public async Task LoginRedirect_ReturnsLoginRequiredWithoutClicking()
+    {
+        var output = await RunAsync(
+            "address-none.html",
+            "https://login.taobao.com/havanaone/login/login.htm");
+        using var document = JsonDocument.Parse(output);
+        var root = document.RootElement;
+        var result = PageScriptRunner.Deserialize<DefaultAddressState>(root.GetProperty("result").GetRawText());
+
+        Assert.False(result.Ok);
+        Assert.Equal(PageFailureKind.LoginRequired, result.Error!.Kind);
+        Assert.Equal(0, root.GetProperty("clicks").GetInt32());
+    }
+
+    private static async Task<string> RunAsync(string fixture, string? url = null)
     {
         var root = FindRepositoryRoot();
         var startInfo = new ProcessStartInfo("node")
@@ -53,6 +68,10 @@ public sealed class AddressPageScriptTests
         startInfo.ArgumentList.Add(Path.Combine(root, "tests", "ScheduledOrderHelper.Tests", "Browser", "run-address-dom.cjs"));
         startInfo.ArgumentList.Add(Path.Combine(root, "src", "ScheduledOrderHelper.App", "Browser", "Scripts", "address-page.js"));
         startInfo.ArgumentList.Add(Path.Combine(root, "tests", "ScheduledOrderHelper.Tests", "Fixtures", fixture));
+        if (url is not null)
+        {
+            startInfo.ArgumentList.Add(url);
+        }
 
         using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("Unable to start Node.js.");
         var output = await process.StandardOutput.ReadToEndAsync();

@@ -56,12 +56,12 @@ public sealed class ProductSetupWorkflow
             }
             else
             {
-                warning = "未能读取唯一默认地址，请手动填写收货地址摘要。";
+                warning = $"{addressResult.Error!.Message} 请手动填写收货地址摘要。";
             }
         }
-        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
-            warning = "默认地址读取失败，请手动填写收货地址摘要。";
+            warning = $"默认地址读取失败（{exception.Message}），请手动填写收货地址摘要。";
         }
         finally
         {

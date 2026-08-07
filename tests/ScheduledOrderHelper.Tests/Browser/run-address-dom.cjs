@@ -4,7 +4,7 @@ const { JSDOM } = require("jsdom");
 const script = fs.readFileSync(process.argv[2], "utf8");
 const html = fs.readFileSync(process.argv[3], "utf8");
 const dom = new JSDOM(html, {
-  url: "https://member1.taobao.com/member/fresh/deliver_address.htm",
+  url: process.argv[4] || "https://member1.taobao.com/member/fresh/deliver_address.htm",
   runScripts: "outside-only"
 });
 let clicks = 0;

@@ -12,6 +12,10 @@ public interface IBrowserSession
 
     Task<PageResult<ProductPageState>> ReadProductAsync(CancellationToken cancellationToken);
 
+    Task<PageResult<ProductPriceResult>> ResolveProductPriceAsync(
+        ProductPriceRequest request,
+        CancellationToken cancellationToken);
+
     Task<PageResult<PurchaseStartResult>> BeginPurchaseAsync(OrderTask task, CancellationToken cancellationToken);
 
     Task<PageResult<CheckoutState>> PrepareCheckoutAsync(OrderTask task, CancellationToken cancellationToken);

@@ -18,6 +18,53 @@ if (process.argv[4] === "portal-groups") {
   panel.after(portal);
   panel.querySelectorAll(":scope > [class*='skuItem--']").forEach(group => portal.append(group));
 }
+if (process.argv[4] === "pricing-exact" ||
+    process.argv[4] === "pricing-ambiguous" ||
+    process.argv[4] === "pricing-disabled") {
+  const clickOrder = [];
+  let purchaseClicks = 0;
+  let floatingClicks = 0;
+  const vlog = dom.window.document.querySelector("[data-property-option='vlog']");
+  const care2 = dom.window.document.querySelector("[data-property-option='care-2']");
+  vlog.setAttribute("aria-checked", "false");
+  care2.setAttribute("aria-checked", "false");
+  vlog.addEventListener("click", () => {
+    clickOrder.push("vlog");
+    vlog.setAttribute("aria-checked", "true");
+  });
+  care2.addEventListener("click", () => {
+    clickOrder.push("care-2");
+    care2.setAttribute("aria-checked", "true");
+    dom.window.document.querySelector("[data-price]").textContent = "¥399.00";
+  });
+  if (process.argv[4] === "pricing-ambiguous") {
+    const duplicatePrice = dom.window.document.createElement("span");
+    duplicatePrice.dataset.price = "";
+    duplicatePrice.textContent = "¥499.00";
+    dom.window.document.querySelector("[data-main-purchase]").append(duplicatePrice);
+  }
+  dom.window.document.querySelector("[data-buy-now]").addEventListener("click", () => purchaseClicks++);
+  dom.window.document.querySelector("[data-floating-sku] button").addEventListener("click", () => floatingClicks++);
+  const disabled = process.argv[4] === "pricing-disabled";
+  dom.window.__scheduledOrderInput = {
+    action: "resolvePrice",
+    request: {
+      productId: "1046554919824",
+      propertySelections: [
+        {
+          groupKey: "color",
+          groupName: "颜色分类",
+          optionId: disabled ? "pearl" : "vlog",
+          optionText: disabled ? "标准套装 珠光白（敬请期待）" : "Vlog套装"
+        },
+        { groupKey: "plan", groupName: "套餐", optionId: "care-2", optionText: "随心换2年版" }
+      ]
+    }
+  };
+  const result = dom.window.eval(script);
+  process.stdout.write(JSON.stringify({ result, clickOrder, purchaseClicks, floatingClicks }));
+  process.exit(0);
+}
 if (process.argv[4] === "purchase-sequential") {
   const clickOrder = [];
   let purchaseClicks = 0;

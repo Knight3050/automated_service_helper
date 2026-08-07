@@ -64,6 +64,12 @@ internal sealed class FakeBrowserSession : IBrowserSession
         return Task.FromResult(PageResult<ProductPageState>.Success(product));
     }
 
+    public Task<PageResult<ProductPriceResult>> ResolveProductPriceAsync(
+        ProductPriceRequest request,
+        CancellationToken cancellationToken) => Task.FromResult(
+            PageResult<ProductPriceResult>.Success(
+                new ProductPriceResult(299m, request.PropertySelections)));
+
     public Task<PageResult<PurchaseStartResult>> BeginPurchaseAsync(
         OrderTask task,
         CancellationToken cancellationToken)

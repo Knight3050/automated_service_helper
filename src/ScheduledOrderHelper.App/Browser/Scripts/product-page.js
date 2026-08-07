@@ -255,6 +255,90 @@
     const soldOut = /已售罄|暂时缺货|商品已下架/.test(normalizeText(source.soldOutText)) ||
       (skuOptions.length > 0 && skuOptions.every(option => option.disabled));
 
+    if (input?.action === "resolvePrice") {
+      const request = input.request || {};
+      const requestedProperties = Array.isArray(request.propertySelections) ? request.propertySelections : [];
+      const normalizedPath = requestedProperties.map(selection => ({
+        groupKey: String(selection.groupKey || ""),
+        groupName: normalizeText(selection.groupName),
+        optionId: String(selection.optionId || ""),
+        optionText: normalizeText(selection.optionText)
+      }));
+      const failPrice = message => ({
+        ok: false,
+        data: null,
+        error: { kind: "ambiguous", message }
+      });
+      const readPricingPath = () => {
+        const main = findMainPurchaseRegion(false);
+        if (!main.ok) return { ok: false, region: null, groups: [], message: main.message };
+        const grouped = collectPropertyGroups(main.region);
+        if (!grouped.ok) return { ok: false, region: null, groups: [], message: grouped.message };
+        return { ok: true, region: main.region, groups: grouped.groups, message: "" };
+      };
+
+      if (String(request.productId || "") !== productId ||
+          normalizedPath.length === 0 ||
+          normalizedPath.some(selection =>
+            !selection.groupKey || !selection.groupName || !selection.optionId || !selection.optionText)) {
+        return failPrice("无法唯一确认商品和属性路径。");
+      }
+
+      const selectedProperties = [];
+      for (let index = 0; index < normalizedPath.length; index++) {
+        const requested = normalizedPath[index];
+        const snapshot = readPricingPath();
+        if (!snapshot.ok || snapshot.groups.length !== normalizedPath.length) {
+          return failPrice(snapshot.message || "商品属性组数量与价格请求不一致。");
+        }
+        const group = snapshot.groups[index];
+        if (group.key !== requested.groupKey || normalizeText(group.name) !== requested.groupName) {
+          return failPrice("商品属性组顺序或标识与价格请求不一致。");
+        }
+        const matches = group.options.filter(option =>
+          option.id === requested.optionId && normalizeText(option.text) === requested.optionText);
+        if (matches.length !== 1 || matches[0].disabled) {
+          return failPrice("价格请求包含不可用或无法唯一定位的商品属性。");
+        }
+        if (!matches[0].selected) matches[0].element.click();
+
+        const verified = readPricingPath();
+        if (!verified.ok || verified.groups.length !== normalizedPath.length) {
+          return failPrice(verified.message || "选择属性后无法重新确认价格区域。");
+        }
+        const verifiedGroup = verified.groups[index];
+        const verifiedTargets = verifiedGroup.options.filter(option =>
+          option.id === requested.optionId &&
+          normalizeText(option.text) === requested.optionText &&
+          option.selected);
+        if (verifiedGroup.key !== requested.groupKey ||
+            normalizeText(verifiedGroup.name) !== requested.groupName ||
+            verifiedTargets.length !== 1) {
+          return failPrice("选择属性后页面没有唯一选中价格请求选项。");
+        }
+        selectedProperties.push(requested);
+      }
+
+      const finalSnapshot = readPricingPath();
+      if (!finalSnapshot.ok) return failPrice(finalSnapshot.message);
+      const priceValues = [...new Set([...finalSnapshot.region.querySelectorAll("[data-price], [class*='Price'], [class*='price']")]
+        .filter(isVisible)
+        .map(element => parseMoney(element.textContent))
+        .filter(value => value !== null && value > 0))];
+      if (priceValues.length !== 1) {
+        return failPrice("无法唯一确认所选属性组合的单价。");
+      }
+
+      return {
+        ok: true,
+        data: {
+          unitPrice: priceValues[0],
+          selectedProperties
+        },
+        error: null
+      };
+    }
+
     if (input?.action === "beginPurchase") {
       const task = input.task || {};
       const requestedProperties = Array.isArray(task.propertySelections) ? task.propertySelections : [];

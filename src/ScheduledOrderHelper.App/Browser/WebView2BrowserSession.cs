@@ -139,6 +139,13 @@ public sealed class WebView2BrowserSession : IBrowserSession
             delay: Task.Delay,
             cancellationToken);
 
+    public Task<PageResult<ProductPriceResult>> ResolveProductPriceAsync(
+        ProductPriceRequest request,
+        CancellationToken cancellationToken) => ExecuteEmbeddedAsync<ProductPriceResult>(
+            "product-page.js",
+            new { action = "resolvePrice", request },
+            cancellationToken);
+
     public async Task<PageResult<PurchaseStartResult>> BeginPurchaseAsync(
         OrderTask task,
         CancellationToken cancellationToken)

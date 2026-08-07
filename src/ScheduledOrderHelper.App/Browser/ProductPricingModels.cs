@@ -11,3 +11,11 @@ public sealed record ProductPriceResolutionRequest(
     string ProductId,
     IReadOnlyList<ProductPropertySelection> PropertySelections,
     bool HasDisabledOption);
+
+public sealed record ProductPriceRequest(
+    string ProductId,
+    IReadOnlyList<ProductPropertySelection> PropertySelections);
+
+public sealed record ProductPriceResult(
+    decimal UnitPrice,
+    IReadOnlyList<ProductPropertySelection> SelectedProperties);

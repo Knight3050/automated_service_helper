@@ -1,5 +1,7 @@
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using ScheduledOrderHelper.App.Browser;
 using ScheduledOrderHelper.App.Domain;
 
 namespace ScheduledOrderHelper.App.Storage;
@@ -42,6 +44,7 @@ public sealed class JsonTaskRepository : ITaskRepository
     private readonly JsonSerializerOptions _jsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         WriteIndented = true
     };
 
@@ -232,7 +235,8 @@ public sealed class JsonTaskRepository : ITaskRepository
         string? VerifiedOrderId,
         DateTimeOffset? VerifiedAt,
         int AttemptCount,
-        string[]? BaselineOrderIds)
+        string[]? BaselineOrderIds,
+        ProductPropertySelectionDocument[]? PropertySelections = null)
     {
         public static OrderTaskDocument FromDomain(OrderTask task) => new(
             task.Id,
@@ -249,7 +253,10 @@ public sealed class JsonTaskRepository : ITaskRepository
             task.VerifiedOrderId,
             task.VerifiedAt,
             task.AttemptCount,
-            task.BaselineOrderIds.ToArray());
+            task.BaselineOrderIds.ToArray(),
+            task.PropertySelections.Count == 0
+                ? null
+                : task.PropertySelections.Select(ProductPropertySelectionDocument.FromDomain).ToArray());
 
         public OrderTask ToDomain() => OrderTask.Restore(
             Id,
@@ -266,6 +273,22 @@ public sealed class JsonTaskRepository : ITaskRepository
             VerifiedOrderId,
             VerifiedAt,
             AttemptCount,
-            BaselineOrderIds);
+            BaselineOrderIds,
+            PropertySelections?.Select(selection => selection.ToDomain()));
+    }
+
+    private sealed record ProductPropertySelectionDocument(
+        string GroupKey,
+        string GroupName,
+        string OptionId,
+        string OptionText)
+    {
+        public static ProductPropertySelectionDocument FromDomain(ProductPropertySelection selection) => new(
+            selection.GroupKey,
+            selection.GroupName,
+            selection.OptionId,
+            selection.OptionText);
+
+        public ProductPropertySelection ToDomain() => new(GroupKey, GroupName, OptionId, OptionText);
     }
 }

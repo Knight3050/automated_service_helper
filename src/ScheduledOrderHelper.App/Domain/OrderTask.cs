@@ -1,3 +1,5 @@
+using ScheduledOrderHelper.App.Browser;
+
 namespace ScheduledOrderHelper.App.Domain;
 
 public sealed class OrderTask
@@ -24,6 +26,8 @@ public sealed class OrderTask
     public required string SkuId { get; init; }
 
     public required string SkuText { get; init; }
+
+    public IReadOnlyList<ProductPropertySelection> PropertySelections { get; private init; } = [];
 
     public int Quantity { get; init; }
 
@@ -71,6 +75,37 @@ public sealed class OrderTask
             Status = OrderTaskStatus.Scheduled
         };
 
+    public static OrderTask Create(
+        string productUrl,
+        string productId,
+        IReadOnlyList<ProductPropertySelection> propertySelections,
+        int quantity,
+        decimal maximumAmount,
+        string addressSummary,
+        DateTimeOffset scheduledAt)
+    {
+        if (propertySelections.Count == 0)
+        {
+            throw new ArgumentException("At least one product property selection is required.", nameof(propertySelections));
+        }
+
+        return new OrderTask
+        {
+            Id = Guid.NewGuid(),
+            ProductUrl = productUrl,
+            ProductId = productId,
+            SkuId = ProductPropertyIdentity.Create(propertySelections),
+            SkuText = ProductPropertyIdentity.Display(propertySelections),
+            PropertySelections = propertySelections.ToArray(),
+            Quantity = quantity,
+            MaximumAmount = maximumAmount,
+            AddressSummary = addressSummary,
+            ScheduledAt = scheduledAt,
+            Deadline = scheduledAt.AddMinutes(10),
+            Status = OrderTaskStatus.Scheduled
+        };
+    }
+
     internal static OrderTask Restore(
         Guid id,
         string productUrl,
@@ -86,13 +121,15 @@ public sealed class OrderTask
         string? verifiedOrderId,
         DateTimeOffset? verifiedAt,
         int attemptCount,
-        IEnumerable<string>? baselineOrderIds) => new()
+        IEnumerable<string>? baselineOrderIds,
+        IEnumerable<ProductPropertySelection>? propertySelections = null) => new()
         {
             Id = id,
             ProductUrl = productUrl,
             ProductId = productId,
             SkuId = skuId,
             SkuText = skuText,
+            PropertySelections = propertySelections?.ToArray() ?? [],
             Quantity = quantity,
             MaximumAmount = maximumAmount,
             AddressSummary = addressSummary,

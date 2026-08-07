@@ -45,6 +45,8 @@ public sealed class ProductPageState
 
     public IReadOnlyList<SkuOption> SkuOptions { get; init; } = [];
 
+    public IReadOnlyList<ProductPropertyGroup> PropertyGroups { get; init; } = [];
+
     public string? SelectedSkuId { get; init; }
 
     public string? SaleTimeText { get; init; }

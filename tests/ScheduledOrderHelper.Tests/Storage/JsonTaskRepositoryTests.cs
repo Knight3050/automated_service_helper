@@ -1,3 +1,4 @@
+using ScheduledOrderHelper.App.Browser;
 using ScheduledOrderHelper.App.Domain;
 using ScheduledOrderHelper.App.Storage;
 
@@ -5,6 +6,67 @@ namespace ScheduledOrderHelper.Tests.Storage;
 
 public sealed class JsonTaskRepositoryTests
 {
+    [Fact]
+    public async Task SaveAsync_RoundTripsOrderedProductPropertySelections()
+    {
+        var directory = Directory.CreateTempSubdirectory("scheduled-order-tests-");
+        try
+        {
+            var repository = new JsonTaskRepository(Path.Combine(directory.FullName, "tasks.json"));
+            ProductPropertySelection[] selections =
+            [
+                new("color", "颜色分类", "vlog", "Vlog套装"),
+                new("plan", "套餐", "care-2", "随心换2年版")
+            ];
+            var task = OrderTask.Create(
+                "https://detail.tmall.com/item.htm?id=1046554919824",
+                "1046554919824",
+                selections,
+                1,
+                299m,
+                "上海市***路",
+                new DateTimeOffset(2026, 8, 8, 10, 0, 0, TimeSpan.FromHours(8)));
+
+            await repository.SaveAsync(task, CancellationToken.None);
+            var loaded = await repository.LoadAsync(task.Id, CancellationToken.None);
+
+            Assert.NotNull(loaded);
+            Assert.Equal(selections, loaded.PropertySelections);
+            Assert.Equal("color=vlog|plan=care-2", loaded.SkuId);
+            Assert.Equal("Vlog套装 / 随心换2年版", loaded.SkuText);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task SaveAsync_LegacyTask_OmitsOptionalPropertyPathAndLoadsEmptyPath()
+    {
+        var directory = Directory.CreateTempSubdirectory("scheduled-order-tests-");
+        try
+        {
+            var path = Path.Combine(directory.FullName, "tasks.json");
+            var repository = new JsonTaskRepository(path);
+            var task = CreateTask();
+
+            await repository.SaveAsync(task, CancellationToken.None);
+            var json = await File.ReadAllTextAsync(path);
+            var loaded = await repository.LoadAsync(task.Id, CancellationToken.None);
+
+            Assert.DoesNotContain("propertySelections", json, StringComparison.OrdinalIgnoreCase);
+            Assert.NotNull(loaded);
+            Assert.Empty(loaded.PropertySelections);
+            Assert.Equal("sku-blue", loaded.SkuId);
+            Assert.Equal("蓝色", loaded.SkuText);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     [Fact]
     public async Task SaveAsync_RoundTripsTaskAndLeavesNoTemporaryFile()
     {

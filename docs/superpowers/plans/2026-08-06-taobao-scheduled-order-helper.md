@@ -930,7 +930,7 @@ Set Release properties:
 <PublishSingleFile>true</PublishSingleFile>
 <SelfContained>true</SelfContained>
 <RuntimeIdentifier>win-x64</RuntimeIdentifier>
-<PublishReadyToRun>true</PublishReadyToRun>
+<PublishReadyToRun>false</PublishReadyToRun>
 <DebugType>embedded</DebugType>
 <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
 <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>

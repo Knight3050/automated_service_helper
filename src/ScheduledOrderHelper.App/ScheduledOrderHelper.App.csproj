@@ -6,6 +6,17 @@
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <AssemblyName>ScheduledOrderHelper</AssemblyName>
+    <RootNamespace>ScheduledOrderHelper.App</RootNamespace>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>true</SelfContained>
+    <PublishReadyToRun>false</PublishReadyToRun>
+    <DebugType>embedded</DebugType>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
   </PropertyGroup>
 
   <ItemGroup>
@@ -15,5 +26,12 @@
   <ItemGroup>
     <EmbeddedResource Include="Browser\Scripts\*.js" />
   </ItemGroup>
+
+  <Target Name="RemoveWebView2DocumentationFiles" AfterTargets="Publish">
+    <ItemGroup>
+      <WebView2DocumentationFiles Include="$(PublishDir)Microsoft.Web.WebView2.*.xml" />
+    </ItemGroup>
+    <Delete Files="@(WebView2DocumentationFiles)" />
+  </Target>
 
 </Project>

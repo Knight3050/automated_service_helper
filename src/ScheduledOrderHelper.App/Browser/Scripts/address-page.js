@@ -3,6 +3,12 @@
 
   const normalizeText = value => (value || "").replace(/\s+/g, " ").trim();
   const isAllowedHost = host => host === "taobao.com" || host.endsWith(".taobao.com");
+  const isLoginContinuation = url =>
+    url.hostname === "login.taobao.com" ||
+    url.hostname.endsWith(".login.taobao.com") ||
+    url.hostname === "passport.taobao.com" ||
+    url.hostname.endsWith(".passport.taobao.com") ||
+    url.pathname.toLowerCase().includes("/havanaone/login/");
   const isVisible = element => {
     if (!element || element.hidden || element.getAttribute("aria-hidden") === "true") return false;
     for (let current = element; current && current !== document.documentElement; current = current.parentElement) {
@@ -61,11 +67,11 @@
         error: { kind: "unsupported", message: "当前页面不是受支持的淘宝收货地址页面。" }
       };
     }
-    if (url.hostname === "login.taobao.com" || url.hostname.endsWith(".login.taobao.com")) {
+    if (isLoginContinuation(url)) {
       return {
         ok: false,
         data: null,
-        error: { kind: "loginRequired", message: "默认地址页面需要重新登录淘宝。" }
+        error: { kind: "loginRequired", message: "请在右侧完成地址页登录。" }
       };
     }
 

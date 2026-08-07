@@ -37,18 +37,21 @@ public sealed class AddressPageScriptTests
         Assert.Equal(0, root.GetProperty("clicks").GetInt32());
     }
 
-    [Fact]
-    public async Task LoginRedirect_ReturnsLoginRequiredWithoutClicking()
+    [Theory]
+    [InlineData("https://login.taobao.com/havanaone/login/login.htm")]
+    [InlineData("https://passport.taobao.com/havanaone/login/continue.htm")]
+    public async Task LoginRedirect_ReturnsLoginRequiredWithoutClicking(string loginUrl)
     {
         var output = await RunAsync(
             "address-none.html",
-            "https://login.taobao.com/havanaone/login/login.htm");
+            loginUrl);
         using var document = JsonDocument.Parse(output);
         var root = document.RootElement;
         var result = PageScriptRunner.Deserialize<DefaultAddressState>(root.GetProperty("result").GetRawText());
 
         Assert.False(result.Ok);
         Assert.Equal(PageFailureKind.LoginRequired, result.Error!.Kind);
+        Assert.Contains("请在右侧完成地址页登录", result.Error.Message);
         Assert.Equal(0, root.GetProperty("clicks").GetInt32());
     }
 

@@ -92,7 +92,7 @@ public sealed class MainWindowViewModelTests
     }
 
     [Fact]
-    public void CompletePathContainingDisabledOption_UsesDisplayedPriceWithoutResolutionRequest()
+    public void ApplyProduct_DisabledDynamicOptionsAreNotOffered()
     {
         var clock = new FakeClock(new DateTimeOffset(2026, 8, 8, 1, 0, 0, TimeSpan.Zero));
         var viewModel = new MainWindowViewModel(clock, TimeZoneInfo.FindSystemTimeZoneById("China Standard Time"));
@@ -113,16 +113,10 @@ public sealed class MainWindowViewModelTests
                 ])
             ]
         });
-        var requestCount = 0;
-        viewModel.PriceResolutionRequested += (_, _) => requestCount++;
-
-        viewModel.PropertyGroups[0].SelectedOption = viewModel.PropertyGroups[0].Options[0];
-        viewModel.PropertyGroups[1].SelectedOption = viewModel.PropertyGroups[1].Options[0];
-        viewModel.Quantity = 2;
-
-        Assert.Equal(0, requestCount);
-        Assert.Equal(ProductPriceSource.DisplayedPriceFallback, viewModel.PriceSource);
-        Assert.Equal(598m, viewModel.MaximumAmount);
+        Assert.Empty(viewModel.PropertyGroups[0].Options);
+        Assert.False(viewModel.PropertyGroups[0].HasOptions);
+        Assert.Null(viewModel.PropertyGroups[0].SelectedOption);
+        Assert.Single(viewModel.PropertyGroups[1].Options);
     }
 
     [Fact]
@@ -159,7 +153,7 @@ public sealed class MainWindowViewModelTests
     }
 
     [Fact]
-    public void DynamicPropertyGroups_DisabledOptionCanBeSelectedAndSavedIndependently()
+    public void DynamicPropertyGroups_DisabledOptionIsOmittedAndCannotBeSaved()
     {
         var clock = new FakeClock(new DateTimeOffset(2026, 8, 8, 1, 0, 0, TimeSpan.Zero));
         var viewModel = new MainWindowViewModel(clock, TimeZoneInfo.FindSystemTimeZoneById("China Standard Time"))
@@ -189,22 +183,31 @@ public sealed class MainWindowViewModelTests
             ]
         });
 
-        Assert.Collection(
-            viewModel.PropertyGroups,
-            group => Assert.Equal("颜色分类", group.Name),
-            group => Assert.Equal("套餐", group.Name));
-        viewModel.PropertyGroups[0].SelectedOption = viewModel.PropertyGroups[0].Options[1];
-        viewModel.PropertyGroups[1].SelectedOption = viewModel.PropertyGroups[1].Options[1];
+        Assert.Equal(["standard"], viewModel.PropertyGroups[0].Options.Select(option => option.Id));
+        Assert.DoesNotContain(viewModel.PropertyGroups[0].Options, option => option.Disabled);
+        Assert.False(viewModel.CanSave);
+    }
 
-        Assert.True(viewModel.PropertyGroups[0].SelectedOption!.Disabled);
-        Assert.Contains("当前不可购买", viewModel.PropertyGroups[0].SelectedOption!.DisplayText);
-        Assert.True(viewModel.CanSave);
-        var task = viewModel.BuildTask();
-        Assert.Equal(
-        [
-            new ProductPropertySelection("color", "颜色分类", "pearl", "标准套装 珠光白（敬请期待）"),
-            new ProductPropertySelection("plan", "套餐", "care-2", "随心换2年版")
-        ], task.PropertySelections);
+    [Fact]
+    public void ApplyProduct_DisabledLegacySkuIsNotOffered()
+    {
+        var clock = new FakeClock(new DateTimeOffset(2026, 8, 8, 1, 0, 0, TimeSpan.Zero));
+        var viewModel = new MainWindowViewModel(clock, TimeZoneInfo.FindSystemTimeZoneById("China Standard Time"));
+
+        viewModel.ApplyProduct(new ProductPageState
+        {
+            ProductId = "1046554919824",
+            Title = "测试商品",
+            Price = 399m,
+            SkuOptions =
+            [
+                new SkuOption("sku-red", "红色", false, true),
+                new SkuOption("sku-blue", "蓝色", true, false)
+            ]
+        });
+
+        Assert.Equal(["sku-red"], viewModel.SkuOptions.Select(option => option.Id));
+        Assert.Equal("sku-red", viewModel.SelectedSku?.Id);
     }
 
     [Fact]

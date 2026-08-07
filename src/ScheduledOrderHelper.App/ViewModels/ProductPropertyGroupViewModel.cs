@@ -20,12 +20,12 @@ public sealed class ProductPropertyGroupViewModel : INotifyPropertyChanged
         Key = group.Key;
         Name = group.Name;
         _selectionChanged = selectionChanged;
-        foreach (var option in group.Options)
+        foreach (var option in group.Options.Where(option => !option.Disabled))
         {
             Options.Add(new ProductPropertyOptionViewModel(option.Id, option.Text, option.Disabled));
         }
 
-        var selected = group.Options.Where(option => option.Selected).ToList();
+        var selected = group.Options.Where(option => option.Selected && !option.Disabled).ToList();
         if (selected.Count == 1)
         {
             _selectedOption = Options.Single(option => option.Id == selected[0].Id && option.Text == selected[0].Text);
@@ -39,6 +39,8 @@ public sealed class ProductPropertyGroupViewModel : INotifyPropertyChanged
     public string Name { get; }
 
     public ObservableCollection<ProductPropertyOptionViewModel> Options { get; } = [];
+
+    public bool HasOptions => Options.Count > 0;
 
     public ProductPropertyOptionViewModel? SelectedOption
     {

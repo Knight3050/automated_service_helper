@@ -222,12 +222,12 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         }
 
         SkuOptions.Clear();
-        foreach (var sku in product.SkuOptions)
+        foreach (var sku in product.SkuOptions.Where(sku => !sku.Disabled))
         {
             SkuOptions.Add(sku);
         }
 
-        SelectedSku = product.SkuOptions.SingleOrDefault(sku => sku.Selected && !sku.Disabled);
+        SelectedSku = SkuOptions.SingleOrDefault(sku => sku.Selected);
         OnPropertyChanged(nameof(PropertyGroups));
         OnPropertyChanged(nameof(HasDynamicProperties));
         OnPropertyChanged(nameof(SelectedPropertyPath));
@@ -300,17 +300,6 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         if (!HasCompleteProductSelection())
         {
             _currentUnitPrice = null;
-            RecalculateMaximumAmount();
-            return;
-        }
-
-        var hasDisabledOption = PropertyGroups.Any(group => group.SelectedOption?.Disabled == true);
-        if (hasDisabledOption)
-        {
-            _currentUnitPrice = _baselineUnitPrice;
-            _priceSource = ProductPriceSource.DisplayedPriceFallback;
-            OnPropertyChanged(nameof(PriceSource));
-            OnPropertyChanged(nameof(MaximumAmountHint));
             RecalculateMaximumAmount();
             return;
         }

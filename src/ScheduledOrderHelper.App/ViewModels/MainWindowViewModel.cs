@@ -17,9 +17,9 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     private string _productId = string.Empty;
     private string _productTitle = string.Empty;
     private SkuOption? _selectedSku;
-    private int _quantity = 1;
+    private string _quantityText = "1";
     private string _scheduledAtText = string.Empty;
-    private decimal _maximumAmount;
+    private string _maximumAmountText = string.Empty;
     private string _addressSummary = string.Empty;
     private bool _hasActiveTask;
     private string _statusText = "请先在右侧登录淘宝，然后输入商品链接。";
@@ -60,21 +60,55 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
     public int Quantity
     {
-        get => _quantity;
-        set => SetField(ref _quantity, value);
+        get => TryParseQuantity(out var value) ? value : 0;
+        set => QuantityText = value.ToString(CultureInfo.InvariantCulture);
+    }
+
+    public string QuantityText
+    {
+        get => _quantityText;
+        set
+        {
+            SetField(ref _quantityText, value);
+            OnPropertyChanged(nameof(Quantity));
+            OnPropertyChanged(nameof(QuantityError));
+        }
     }
 
     public string ScheduledAtText
     {
         get => _scheduledAtText;
-        set => SetField(ref _scheduledAtText, value);
+        set
+        {
+            SetField(ref _scheduledAtText, value);
+            OnPropertyChanged(nameof(ScheduledAtError));
+        }
     }
 
     public decimal MaximumAmount
     {
-        get => _maximumAmount;
-        set => SetField(ref _maximumAmount, value);
+        get => TryParseMaximumAmount(out var value) ? value : 0;
+        set => MaximumAmountText = value.ToString("0.##", CultureInfo.InvariantCulture);
     }
+
+    public string MaximumAmountText
+    {
+        get => _maximumAmountText;
+        set
+        {
+            SetField(ref _maximumAmountText, value);
+            OnPropertyChanged(nameof(MaximumAmount));
+            OnPropertyChanged(nameof(MaximumAmountError));
+        }
+    }
+
+    public string QuantityError => TryParseQuantity(out _) ? string.Empty : "请输入大于 0 的整数。";
+
+    public string MaximumAmountError => TryParseMaximumAmount(out _) ? string.Empty : "请输入大于 0 的金额。";
+
+    public string ScheduledAtError => TryParseScheduledAt(out var value) && value > _clock.UtcNow
+        ? string.Empty
+        : "请输入有效的未来时间（yyyy-MM-dd HH:mm）。";
 
     public string AddressSummary
     {
@@ -100,10 +134,10 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         !HasActiveTask &&
         TaobaoUrlPolicy.TryNormalize(ProductUrl, out _, out _) &&
         SelectedSku is { Disabled: false } &&
-        Quantity > 0 &&
+        TryParseQuantity(out _) &&
         TryParseScheduledAt(out var scheduledAt) &&
         scheduledAt > _clock.UtcNow &&
-        MaximumAmount > 0 &&
+        TryParseMaximumAmount(out _) &&
         !string.IsNullOrWhiteSpace(AddressSummary);
 
     public void ApplyProduct(ProductPageState product)
@@ -132,7 +166,11 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
     public OrderTask BuildTask()
     {
-        if (!CanSave || SelectedSku is null || !TryParseScheduledAt(out var scheduledAt))
+        if (!CanSave ||
+            SelectedSku is null ||
+            !TryParseScheduledAt(out var scheduledAt) ||
+            !TryParseQuantity(out var quantity) ||
+            !TryParseMaximumAmount(out var maximumAmount))
         {
             throw new InvalidOperationException("任务信息不完整或执行时间无效。");
         }
@@ -147,8 +185,8 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             string.IsNullOrWhiteSpace(ProductId) ? link.ProductId : ProductId,
             SelectedSku.Id,
             SelectedSku.Text,
-            Quantity,
-            MaximumAmount,
+            quantity,
+            maximumAmount,
             AddressSummary.Trim(),
             scheduledAt);
     }
@@ -175,6 +213,14 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         value = new DateTimeOffset(localTime, _timeZone.GetUtcOffset(localTime));
         return true;
     }
+
+    private bool TryParseQuantity(out int value) =>
+        int.TryParse(QuantityText.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out value) && value > 0;
+
+    private bool TryParseMaximumAmount(out decimal value) =>
+        (decimal.TryParse(MaximumAmountText.Trim(), NumberStyles.Number, CultureInfo.CurrentCulture, out value) ||
+         decimal.TryParse(MaximumAmountText.Trim(), NumberStyles.Number, CultureInfo.InvariantCulture, out value)) &&
+        value > 0;
 
     private void SetField<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)
     {

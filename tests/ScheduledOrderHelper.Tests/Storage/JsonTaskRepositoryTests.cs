@@ -66,6 +66,109 @@ public sealed class JsonTaskRepositoryTests
         }
     }
 
+    [Fact]
+    public async Task TryCancelAsync_WhenLatestStateIsVerifying_PreservesVerificationState()
+    {
+        var directory = Directory.CreateTempSubdirectory("scheduled-order-tests-");
+        try
+        {
+            var repository = new JsonTaskRepository(Path.Combine(directory.FullName, "tasks.json"));
+            var task = CreateTask();
+            await repository.SaveAsync(task, CancellationToken.None);
+
+            var coordinatorCopy = await repository.LoadAsync(task.Id, CancellationToken.None);
+            Assert.NotNull(coordinatorCopy);
+            coordinatorCopy.TransitionTo(OrderTaskStatus.Verifying);
+            await repository.SaveAsync(coordinatorCopy, CancellationToken.None);
+
+            var result = await repository.TryCancelAsync(task.Id, CancellationToken.None);
+            var persisted = await repository.LoadAsync(task.Id, CancellationToken.None);
+
+            Assert.Equal(CancelTaskOutcome.RequiresVerification, result.Outcome);
+            Assert.Equal(OrderTaskStatus.Verifying, result.Task.Status);
+            Assert.Equal(OrderTaskStatus.Verifying, persisted!.Status);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task TryCancelAsync_WhenLatestStateIsTerminal_DoesNotOverwriteIt()
+    {
+        var directory = Directory.CreateTempSubdirectory("scheduled-order-tests-");
+        try
+        {
+            var repository = new JsonTaskRepository(Path.Combine(directory.FullName, "tasks.json"));
+            var task = CreateTask();
+            task.TransitionTo(OrderTaskStatus.Verifying);
+            task.MarkSucceeded("order-1", task.ScheduledAt.AddSeconds(5));
+            await repository.SaveAsync(task, CancellationToken.None);
+
+            var result = await repository.TryCancelAsync(task.Id, CancellationToken.None);
+            var persisted = await repository.LoadAsync(task.Id, CancellationToken.None);
+
+            Assert.Equal(CancelTaskOutcome.AlreadyTerminal, result.Outcome);
+            Assert.Equal(OrderTaskStatus.Succeeded, persisted!.Status);
+            Assert.Equal("order-1", persisted.VerifiedOrderId);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task SaveAsync_StaleNonterminalCopy_CannotOverwritePersistedCancellation()
+    {
+        var directory = Directory.CreateTempSubdirectory("scheduled-order-tests-");
+        try
+        {
+            var repository = new JsonTaskRepository(Path.Combine(directory.FullName, "tasks.json"));
+            var task = CreateTask();
+            await repository.SaveAsync(task, CancellationToken.None);
+            var staleCoordinatorCopy = await repository.LoadAsync(task.Id, CancellationToken.None);
+            Assert.NotNull(staleCoordinatorCopy);
+
+            var cancelled = await repository.TryCancelAsync(task.Id, CancellationToken.None);
+            Assert.Equal(CancelTaskOutcome.Cancelled, cancelled.Outcome);
+            staleCoordinatorCopy.TransitionTo(OrderTaskStatus.Submitting);
+            await Assert.ThrowsAsync<TaskPersistenceConflictException>(() =>
+                repository.SaveAsync(staleCoordinatorCopy, CancellationToken.None));
+
+            var persisted = await repository.LoadAsync(task.Id, CancellationToken.None);
+            Assert.Equal(OrderTaskStatus.Cancelled, persisted!.Status);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task TryCreateAsync_WhenActiveTaskExists_RejectsSecondTask()
+    {
+        var directory = Directory.CreateTempSubdirectory("scheduled-order-tests-");
+        try
+        {
+            var repository = new JsonTaskRepository(Path.Combine(directory.FullName, "tasks.json"));
+            var first = CreateTask();
+            var second = CreateTask();
+
+            var firstCreated = await repository.TryCreateAsync(first, CancellationToken.None);
+            var secondCreated = await repository.TryCreateAsync(second, CancellationToken.None);
+
+            Assert.True(firstCreated);
+            Assert.False(secondCreated);
+            Assert.Equal(first.Id, (await repository.GetActiveAsync(CancellationToken.None))!.Id);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     private static OrderTask CreateTask() => OrderTask.Create(
         "https://item.taobao.com/item.htm?id=123456",
         "123456",

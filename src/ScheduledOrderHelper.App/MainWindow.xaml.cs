@@ -34,12 +34,14 @@ public partial class MainWindow : Window
         _viewModel = new MainWindowViewModel(_clock);
         _browser = new WebView2BrowserSession(BrowserView, paths.WebView2DataDirectory);
         var notifications = new DesktopNotificationService(new WpfAlertPresenter(this));
+        var diagnostics = new FileDiagnosticLogger(paths.LogDirectory);
         _coordinator = new OrderTaskCoordinator(
             _repository,
             _browser,
             _clock,
             new RetryPolicy(Random.Shared),
-            notifications);
+            notifications,
+            diagnostics);
         _trayIcon = new TrayIconService(ShowFromTray, ShowTaskStatus, RequestExit);
         _powerModeMonitor = new PowerModeMonitor(OnSystemResume);
         DataContext = _viewModel;
@@ -114,17 +116,29 @@ public partial class MainWindow : Window
 
     private async void SaveTask_Click(object sender, RoutedEventArgs e)
     {
+        if (_viewModel.HasActiveTask)
+        {
+            return;
+        }
+
         try
         {
             var task = _viewModel.BuildTask();
-            await _repository.SaveAsync(task, CancellationToken.None);
-            _activeTask = task;
             _viewModel.HasActiveTask = true;
+            if (!await _repository.TryCreateAsync(task, CancellationToken.None))
+            {
+                _activeTask = await _repository.GetActiveAsync(CancellationToken.None);
+                _viewModel.StatusText = "已有活动任务，不能创建第二个任务。";
+                return;
+            }
+
+            _activeTask = task;
             _viewModel.StatusText = $"任务已保存，将在 {task.ScheduledAt:yyyy-MM-dd HH:mm zzz} 开始。";
             StartTask(task);
         }
         catch (Exception exception)
         {
+            _viewModel.HasActiveTask = _activeTask is not null;
             _viewModel.StatusText = $"保存任务失败：{exception.Message}";
         }
     }
@@ -138,9 +152,23 @@ public partial class MainWindow : Window
 
         try
         {
+            var result = await _repository.TryCancelAsync(_activeTask.Id, CancellationToken.None);
+            _activeTask = result.Task;
+            if (result.Outcome == CancelTaskOutcome.RequiresVerification)
+            {
+                _viewModel.HasActiveTask = true;
+                _viewModel.StatusText = "订单可能已经提交，不能取消；程序将继续核验待付款订单，避免重复下单。";
+                return;
+            }
+
+            if (result.Outcome == CancelTaskOutcome.AlreadyTerminal)
+            {
+                _viewModel.HasActiveTask = false;
+                _viewModel.StatusText = $"任务已结束：{result.Task.Status}。";
+                return;
+            }
+
             _taskCancellation?.Cancel();
-            _activeTask.Cancel();
-            await _repository.SaveAsync(_activeTask, CancellationToken.None);
             _viewModel.HasActiveTask = false;
             _viewModel.StatusText = "当前任务已取消。";
             _activeTask = null;

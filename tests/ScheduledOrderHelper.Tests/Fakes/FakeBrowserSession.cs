@@ -19,11 +19,27 @@ internal sealed class FakeBrowserSession : IBrowserSession
 
     public int SubmitCalls { get; private set; }
 
+    public int NavigationCalls { get; private set; }
+
+    public ISet<int> NavigationFailures { get; } = new HashSet<int>();
+
+    public bool ThrowOnLoginCheck { get; set; }
+
+    public PageError? SubmitPageFailure { get; set; }
+
     public Task InitializeAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-    public Task NavigateAsync(Uri uri, CancellationToken cancellationToken) => Task.CompletedTask;
+    public Task NavigateAsync(Uri uri, CancellationToken cancellationToken)
+    {
+        NavigationCalls++;
+        return NavigationFailures.Contains(NavigationCalls)
+            ? Task.FromException(new InvalidOperationException("simulated navigation failure"))
+            : Task.CompletedTask;
+    }
 
-    public Task<bool> IsLoggedInAsync(CancellationToken cancellationToken) => Task.FromResult(true);
+    public Task<bool> IsLoggedInAsync(CancellationToken cancellationToken) => ThrowOnLoginCheck
+        ? Task.FromException<bool>(new InvalidOperationException("simulated script failure"))
+        : Task.FromResult(true);
 
     public Task<PageResult<ProductPageState>> ReadProductAsync(CancellationToken cancellationToken) =>
         Task.FromResult(PageResult<ProductPageState>.Success(new ProductPageState
@@ -59,6 +75,13 @@ internal sealed class FakeBrowserSession : IBrowserSession
     public Task<PageResult<SubmitResult>> SubmitOnceAsync(CancellationToken cancellationToken)
     {
         SubmitCalls++;
+        if (SubmitPageFailure is not null)
+        {
+            var failure = SubmitPageFailure;
+            SubmitPageFailure = null;
+            return Task.FromResult(PageResult<SubmitResult>.Failure(failure.Kind, failure.Message));
+        }
+
         var result = _submits.Count > 0
             ? _submits.Dequeue()
             : new SubmitResult(true, false, PageFailureKind.None, "accepted");

@@ -23,7 +23,7 @@ public sealed class TaskStateMachineTests
 
     [Theory]
     [InlineData(TaskEvent.VerifiedSuccess, OrderTaskStatus.Succeeded)]
-    [InlineData(TaskEvent.ExplicitFailure, OrderTaskStatus.WaitingForSale)]
+    [InlineData(TaskEvent.ExplicitFailure, OrderTaskStatus.Verifying)]
     [InlineData(TaskEvent.Unknown, OrderTaskStatus.Verifying)]
     public void Apply_VerificationResult_UsesConservativeTransition(
         TaskEvent taskEvent,

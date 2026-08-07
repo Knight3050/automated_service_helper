@@ -9,17 +9,16 @@ namespace ScheduledOrderHelper.Tests.Scheduling;
 public sealed class OrderTaskCoordinatorTests
 {
     [Fact]
-    public async Task RunAsync_ExplicitFailureWithoutOrder_AllowsOneLaterSubmitThatSucceeds()
+    public async Task RunAsync_NetworkFailureAfterClick_DoesNotSubmitAgain()
     {
         var now = new DateTimeOffset(2026, 8, 8, 2, 0, 0, TimeSpan.Zero);
         var task = CreateTask(now);
-        var candidate = Candidate("new-1", task.ScheduledAt.AddSeconds(1));
         var browser = new FakeBrowserSession(
             [
                 new SubmitResult(false, true, PageFailureKind.Network, "busy"),
                 new SubmitResult(true, false, PageFailureKind.None, "accepted")
             ],
-            [[], [], [candidate]]);
+            [[], [], []]);
         var notifications = new FakeNotificationService();
         var clock = new FakeClock(now);
         var directory = Directory.CreateTempSubdirectory("coordinator-tests-");
@@ -36,10 +35,9 @@ public sealed class OrderTaskCoordinatorTests
 
             var result = await coordinator.RunAsync(task.Id, CancellationToken.None);
 
-            Assert.Equal(2, browser.SubmitCalls);
-            Assert.Equal(OrderTaskStatus.Succeeded, result.Status);
-            Assert.Equal("new-1", result.VerifiedOrderId);
-            Assert.Equal(1, notifications.SuccessCount);
+            Assert.Equal(1, browser.SubmitCalls);
+            Assert.Equal(OrderTaskStatus.TimedOut, result.Status);
+            Assert.Equal(0, notifications.SuccessCount);
         }
         finally
         {
@@ -106,6 +104,124 @@ public sealed class OrderTaskCoordinatorTests
             Assert.Equal(0, browser.SubmitCalls);
             Assert.Equal(OrderTaskStatus.Succeeded, result.Status);
             Assert.Equal("new-1", result.VerifiedOrderId);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task RunAsync_TransientNavigationFailureDuringAttempts_RetriesWithoutStrandingTask()
+    {
+        var now = new DateTimeOffset(2026, 8, 8, 2, 0, 0, TimeSpan.Zero);
+        var task = CreateTask(now);
+        var browser = new FakeBrowserSession(
+            [new SubmitResult(false, false, PageFailureKind.None, "unknown")],
+            [[], [Candidate("new-1", task.ScheduledAt.AddSeconds(2))]]);
+        browser.NavigationFailures.Add(3);
+        var directory = Directory.CreateTempSubdirectory("coordinator-tests-");
+        try
+        {
+            var repository = new JsonTaskRepository(Path.Combine(directory.FullName, "tasks.json"));
+            await repository.SaveAsync(task, CancellationToken.None);
+            var coordinator = new OrderTaskCoordinator(
+                repository,
+                browser,
+                new FakeClock(now),
+                new RetryPolicy(new Random(7)),
+                new FakeNotificationService());
+
+            var result = await coordinator.RunAsync(task.Id, CancellationToken.None);
+
+            Assert.Equal(OrderTaskStatus.Succeeded, result.Status);
+            Assert.Equal(1, browser.SubmitCalls);
+            Assert.True(browser.NavigationCalls >= 5);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task RunAsync_LoginScriptException_EndsInNeedsUserActionInsteadOfStranding()
+    {
+        var now = new DateTimeOffset(2026, 8, 8, 2, 0, 0, TimeSpan.Zero);
+        var task = CreateTask(now);
+        var browser = new FakeBrowserSession([], []) { ThrowOnLoginCheck = true };
+        var directory = Directory.CreateTempSubdirectory("coordinator-tests-");
+        try
+        {
+            var repository = new JsonTaskRepository(Path.Combine(directory.FullName, "tasks.json"));
+            await repository.SaveAsync(task, CancellationToken.None);
+            var coordinator = new OrderTaskCoordinator(
+                repository,
+                browser,
+                new FakeClock(now),
+                new RetryPolicy(new Random(7)),
+                new FakeNotificationService());
+
+            var result = await coordinator.RunAsync(task.Id, CancellationToken.None);
+
+            Assert.Equal(OrderTaskStatus.NeedsUserAction, result.Status);
+            Assert.Equal(OrderTaskStatus.NeedsUserAction, (await repository.LoadAsync(task.Id, CancellationToken.None))!.Status);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task RunAsync_CaptchaAfterSubmit_StopsForUserWithoutNavigatingToOrdersAgain()
+    {
+        var now = new DateTimeOffset(2026, 8, 8, 2, 0, 0, TimeSpan.Zero);
+        var task = CreateTask(now);
+        var browser = new FakeBrowserSession([], [[]])
+        {
+            SubmitPageFailure = new PageError(PageFailureKind.CaptchaRequired, "captcha")
+        };
+        var directory = Directory.CreateTempSubdirectory("coordinator-tests-");
+        try
+        {
+            var repository = new JsonTaskRepository(Path.Combine(directory.FullName, "tasks.json"));
+            await repository.SaveAsync(task, CancellationToken.None);
+            var coordinator = new OrderTaskCoordinator(
+                repository, browser, new FakeClock(now), new RetryPolicy(new Random(7)), new FakeNotificationService());
+
+            var result = await coordinator.RunAsync(task.Id, CancellationToken.None);
+
+            Assert.Equal(OrderTaskStatus.NeedsUserAction, result.Status);
+            Assert.Equal(1, browser.SubmitCalls);
+            Assert.Equal(4, browser.NavigationCalls);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task RunAsync_ExplicitSoldOutAfterSubmitAndNoOrder_StopsWithoutRetry()
+    {
+        var now = new DateTimeOffset(2026, 8, 8, 2, 0, 0, TimeSpan.Zero);
+        var task = CreateTask(now);
+        var browser = new FakeBrowserSession(
+            [new SubmitResult(false, true, PageFailureKind.SoldOut, "sold out")],
+            [[], []]);
+        var directory = Directory.CreateTempSubdirectory("coordinator-tests-");
+        try
+        {
+            var repository = new JsonTaskRepository(Path.Combine(directory.FullName, "tasks.json"));
+            await repository.SaveAsync(task, CancellationToken.None);
+            var coordinator = new OrderTaskCoordinator(
+                repository, browser, new FakeClock(now), new RetryPolicy(new Random(7)), new FakeNotificationService());
+
+            var result = await coordinator.RunAsync(task.Id, CancellationToken.None);
+
+            Assert.Equal(OrderTaskStatus.SoldOut, result.Status);
+            Assert.Equal(1, browser.SubmitCalls);
         }
         finally
         {

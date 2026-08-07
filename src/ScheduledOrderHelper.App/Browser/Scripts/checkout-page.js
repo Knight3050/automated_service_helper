@@ -86,10 +86,64 @@
       return {
         ok: true,
         data: {
-          explicitlyAccepted: true,
+          explicitlyAccepted: false,
           explicitFailure: false,
           failureKind: "none",
           message: "提交动作已发出，等待待付款订单核验。"
+        },
+        error: null
+      };
+    }
+
+    if (input.action === "observe") {
+      const pageText = input.fixture
+        ? normalizeText(source.resultText)
+        : normalizeText(document.body?.innerText || document.body?.textContent || "");
+      const resultValues = input.fixture
+        ? [normalizeText(source.resultText)].filter(Boolean)
+        : [...new Set(visibleElements("[data-submit-result], [data-order-error], [role='alert'], [aria-live='assertive']")
+            .map(element => normalizeText(element.innerText || element.textContent))
+            .filter(Boolean))];
+      const resultText = resultValues.length === 1 ? resultValues[0] : "";
+      if (/验证码|安全验证|滑块/.test(pageText)) {
+        return {
+          ok: false,
+          data: null,
+          error: { kind: "captchaRequired", message: "提交后出现安全验证，需要用户处理。" }
+        };
+      }
+      if (/订单|提交/.test(resultText) && /系统繁忙|请稍后重试|提交失败|网络异常/.test(resultText)) {
+        return {
+          ok: true,
+          data: {
+            explicitlyAccepted: false,
+            explicitFailure: false,
+            failureKind: "network",
+            message: "平台显示网络或系统异常，无法确认订单是否已经创建。"
+          },
+          error: null
+        };
+      }
+      if (/订单|提交|库存|商品/.test(resultText) && /库存不足|已售罄|商品已下架/.test(resultText)) {
+        return {
+          ok: true,
+          data: {
+            explicitlyAccepted: false,
+            explicitFailure: true,
+            failureKind: "soldOut",
+            message: "平台明确显示商品无库存或已售罄。"
+          },
+          error: null
+        };
+      }
+      const accepted = /订单提交成功|等待付款|立即付款|支付宝/.test(pageText);
+      return {
+        ok: true,
+        data: {
+          explicitlyAccepted: accepted,
+          explicitFailure: false,
+          failureKind: "none",
+          message: accepted ? "已观察到付款或提交成功页面。" : "尚未观察到明确提交结果。"
         },
         error: null
       };

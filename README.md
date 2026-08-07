@@ -11,6 +11,7 @@
 - Windows 10/11 x64。
 - Microsoft Edge WebView2 Runtime。Windows 通常已经包含；缺失时程序会显示微软官方下载地址。
 - 程序必须保持运行，或隐藏到系统托盘。彻底退出后不会执行任务。
+- 程序采用单实例运行；重复启动会提示打开已有窗口，避免同一任务被两个进程执行。
 - 不需要安装 Chrome 或 Edge 扩展。
 
 ## 使用流程
@@ -48,6 +49,7 @@
 需要 .NET 10 SDK 和 Node.js。Node.js 只用于运行本地页面脚本契约测试，不是最终 EXE 的运行依赖。
 
 ```powershell
+npm install
 dotnet restore ScheduledOrderHelper.sln
 dotnet build ScheduledOrderHelper.sln -c Release --no-restore
 dotnet test tests\ScheduledOrderHelper.Tests\ScheduledOrderHelper.Tests.csproj -c Release --no-build

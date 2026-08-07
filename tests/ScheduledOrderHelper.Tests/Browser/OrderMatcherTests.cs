@@ -60,6 +60,56 @@ public sealed class OrderMatcherTests
         Assert.Equal(OrderMatchKind.NoMatch, result.Kind);
     }
 
+    public static TheoryData<PendingOrder> IncompleteCandidates
+    {
+        get
+        {
+            var task = CreateTask();
+            var complete = Candidate("new-1", task.ScheduledAt.AddSeconds(1));
+            return new TheoryData<PendingOrder>
+            {
+                complete with { CreatedAt = null },
+                complete with { SkuText = null },
+                complete with { Quantity = null },
+                complete with { Amount = null }
+            };
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(IncompleteCandidates))]
+    public void Match_NewCandidateWithIncompleteEvidence_ReturnsAmbiguous(PendingOrder candidate)
+    {
+        var result = OrderMatcher.Match(OrderSnapshot.Empty, [candidate], CreateTask());
+
+        Assert.Equal(OrderMatchKind.Ambiguous, result.Kind);
+        Assert.Null(result.Order);
+    }
+
+    [Fact]
+    public void Match_CandidateCreatedBeforeScheduledTime_ReturnsNoMatch()
+    {
+        var task = CreateTask();
+
+        var result = OrderMatcher.Match(
+            OrderSnapshot.Empty,
+            [Candidate("new-1", task.ScheduledAt.AddSeconds(-1))],
+            task);
+
+        Assert.Equal(OrderMatchKind.NoMatch, result.Kind);
+    }
+
+    [Fact]
+    public void Match_ExactSkuTextWithoutInternalSkuId_ReturnsUniqueMatch()
+    {
+        var task = CreateTask();
+        var candidate = Candidate("new-1", task.ScheduledAt.AddSeconds(1)) with { SkuId = null };
+
+        var result = OrderMatcher.Match(OrderSnapshot.Empty, [candidate], task);
+
+        Assert.Equal(OrderMatchKind.UniqueMatch, result.Kind);
+    }
+
     private static PendingOrder Candidate(string orderId, DateTimeOffset createdAt) => new(
         orderId,
         "1046554919824",

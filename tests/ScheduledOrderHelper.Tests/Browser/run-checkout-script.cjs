@@ -9,5 +9,10 @@ context.window.__scheduledOrderInput = { action: "submit", fixture };
 const submitted = vm.runInNewContext(script, context, { filename: process.argv[2] });
 context.window.__scheduledOrderInput = { action: "submit", fixture };
 const duplicate = vm.runInNewContext(script, context, { filename: process.argv[2] });
+context.window.__scheduledOrderInput = {
+  action: "observe",
+  fixture: { resultText: "订单提交失败：系统繁忙，请稍后重试" }
+};
+const observedFailure = vm.runInNewContext(script, context, { filename: process.argv[2] });
 
-process.stdout.write(JSON.stringify([prepared, submitted, duplicate]));
+process.stdout.write(JSON.stringify([prepared, submitted, duplicate, observedFailure]));

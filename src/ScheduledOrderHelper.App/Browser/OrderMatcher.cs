@@ -25,17 +25,33 @@ public static class OrderMatcher
         IReadOnlyList<PendingOrder> current,
         OrderTask task)
     {
-        var candidates = current
+        var relevantNewOrders = current
             .Where(order => !string.IsNullOrWhiteSpace(order.OrderId))
             .Where(order => !baseline.OrderIds.Contains(order.OrderId))
             .Where(order => string.Equals(order.ProductId, task.ProductId, StringComparison.Ordinal))
-            .Where(order => order.CreatedAt is null || order.CreatedAt >= task.ScheduledAt)
+            .ToList();
+
+        var hasIncompleteEvidence = relevantNewOrders.Any(order =>
+            order.CreatedAt is null ||
+            string.IsNullOrWhiteSpace(order.SkuText) ||
+            order.Quantity is null ||
+            order.Amount is null);
+
+        if (hasIncompleteEvidence)
+        {
+            return OrderMatchResult.Ambiguous;
+        }
+
+        var candidates = relevantNewOrders
+            .Where(order => order.CreatedAt >= task.ScheduledAt)
             .Where(order => string.IsNullOrWhiteSpace(order.SkuId) ||
                             string.Equals(order.SkuId, task.SkuId, StringComparison.Ordinal))
-            .Where(order => string.IsNullOrWhiteSpace(order.SkuText) ||
-                            string.Equals(Normalize(order.SkuText), Normalize(task.SkuText), StringComparison.Ordinal))
-            .Where(order => order.Quantity is null || order.Quantity == task.Quantity)
-            .Where(order => order.Amount is null || order.Amount is > 0 && order.Amount <= task.MaximumAmount)
+            .Where(order => string.Equals(
+                Normalize(order.SkuText!),
+                Normalize(task.SkuText),
+                StringComparison.Ordinal))
+            .Where(order => order.Quantity == task.Quantity)
+            .Where(order => order.Amount is > 0 && order.Amount <= task.MaximumAmount)
             .ToList();
 
         return candidates.Count switch

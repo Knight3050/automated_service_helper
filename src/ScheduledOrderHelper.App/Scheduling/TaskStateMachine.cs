@@ -49,7 +49,6 @@ public static class TaskStateMachine
             (OrderTaskStatus.Submitting, TaskEvent.ExplicitFailure) => OrderTaskStatus.WaitingForSale,
             (OrderTaskStatus.Submitting, TaskEvent.SubmitClicked) => OrderTaskStatus.Verifying,
             (OrderTaskStatus.Verifying, TaskEvent.VerifiedSuccess) => OrderTaskStatus.Succeeded,
-            (OrderTaskStatus.Verifying, TaskEvent.ExplicitFailure) => OrderTaskStatus.WaitingForSale,
             _ => state
         };
     }

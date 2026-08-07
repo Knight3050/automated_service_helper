@@ -11,6 +11,27 @@ public interface ITaskRepository
     Task<OrderTask?> GetActiveAsync(CancellationToken cancellationToken);
 
     Task SaveAsync(OrderTask task, CancellationToken cancellationToken);
+
+    Task<bool> TryCreateAsync(OrderTask task, CancellationToken cancellationToken);
+
+    Task<CancelTaskResult> TryCancelAsync(Guid id, CancellationToken cancellationToken);
+}
+
+public enum CancelTaskOutcome
+{
+    Cancelled,
+    AlreadyTerminal,
+    RequiresVerification
+}
+
+public sealed record CancelTaskResult(CancelTaskOutcome Outcome, OrderTask Task);
+
+public sealed class TaskPersistenceConflictException : InvalidOperationException
+{
+    public TaskPersistenceConflictException(Guid taskId, OrderTaskStatus persistedStatus, OrderTaskStatus attemptedStatus)
+        : base($"Task {taskId} is already {persistedStatus}; stale state {attemptedStatus} was rejected.")
+    {
+    }
 }
 
 public sealed class JsonTaskRepository : ITaskRepository
@@ -71,9 +92,74 @@ public sealed class JsonTaskRepository : ITaskRepository
         try
         {
             var store = await ReadStoreAsync(cancellationToken);
+            var existing = store.Tasks.FirstOrDefault(stored => stored.Id == task.Id)?.ToDomain();
+            if (existing?.IsTerminal == true)
+            {
+                if (existing.Status == task.Status)
+                {
+                    return;
+                }
+
+                throw new TaskPersistenceConflictException(task.Id, existing.Status, task.Status);
+            }
+
             var tasks = store.Tasks.Where(stored => stored.Id != task.Id).ToList();
             tasks.Add(OrderTaskDocument.FromDomain(task));
             await WriteStoreAsync(new TaskStore(CurrentSchemaVersion, tasks), cancellationToken);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<bool> TryCreateAsync(OrderTask task, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            var store = await ReadStoreAsync(cancellationToken);
+            if (store.Tasks.Select(stored => stored.ToDomain()).Any(existing => !existing.IsTerminal))
+            {
+                return false;
+            }
+
+            var tasks = store.Tasks.Where(stored => stored.Id != task.Id).ToList();
+            tasks.Add(OrderTaskDocument.FromDomain(task));
+            await WriteStoreAsync(new TaskStore(CurrentSchemaVersion, tasks), cancellationToken);
+            return true;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<CancelTaskResult> TryCancelAsync(Guid id, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            var store = await ReadStoreAsync(cancellationToken);
+            var stored = store.Tasks.FirstOrDefault(task => task.Id == id)
+                ?? throw new KeyNotFoundException($"Task {id} does not exist.");
+            var latest = stored.ToDomain();
+
+            if (latest.IsTerminal)
+            {
+                return new CancelTaskResult(CancelTaskOutcome.AlreadyTerminal, latest);
+            }
+
+            if (latest.Status is OrderTaskStatus.Submitting or OrderTaskStatus.Verifying)
+            {
+                return new CancelTaskResult(CancelTaskOutcome.RequiresVerification, latest);
+            }
+
+            latest.Cancel();
+            var tasks = store.Tasks.Where(task => task.Id != id).ToList();
+            tasks.Add(OrderTaskDocument.FromDomain(latest));
+            await WriteStoreAsync(new TaskStore(CurrentSchemaVersion, tasks), cancellationToken);
+            return new CancelTaskResult(CancelTaskOutcome.Cancelled, latest);
         }
         finally
         {

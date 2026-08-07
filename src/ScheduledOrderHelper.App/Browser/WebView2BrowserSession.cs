@@ -14,6 +14,7 @@ public sealed class WebView2BrowserSession : IBrowserSession
     };
     private readonly WebView2 _webView;
     private readonly string _userDataDirectory;
+    private readonly SemaphoreSlim _operationGate = new(1, 1);
 
     public WebView2BrowserSession(WebView2 webView, string userDataDirectory)
     {
@@ -60,39 +61,69 @@ public sealed class WebView2BrowserSession : IBrowserSession
         };
     }, cancellationToken);
 
-    public Task NavigateAsync(Uri uri, CancellationToken cancellationToken)
+    public async Task NavigateAsync(Uri uri, CancellationToken cancellationToken)
     {
         if (!BrowserNavigationPolicy.IsAllowedTopLevelUri(uri))
         {
             throw new InvalidOperationException("Top-level browser navigation is restricted to Taobao and Tmall HTTPS pages.");
         }
 
-        return OnUiThreadAsync(async () =>
+        await _operationGate.WaitAsync(cancellationToken);
+        try
         {
-            var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            void Completed(object? sender, CoreWebView2NavigationCompletedEventArgs args)
+            await OnUiThreadAsync(async () =>
             {
-                _webView.NavigationCompleted -= Completed;
-                if (args.IsSuccess)
+                var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                ulong? expectedNavigationId = null;
+                void Started(object? sender, CoreWebView2NavigationStartingEventArgs args)
                 {
-                    completion.TrySetResult();
+                    expectedNavigationId ??= args.NavigationId;
                 }
-                else
-                {
-                    completion.TrySetException(new InvalidOperationException(
-                        $"Browser navigation failed: {args.WebErrorStatus}."));
-                }
-            }
 
-            _webView.NavigationCompleted += Completed;
-            _webView.CoreWebView2.Navigate(uri.AbsoluteUri);
-            using var registration = cancellationToken.Register(() =>
-            {
-                _webView.NavigationCompleted -= Completed;
-                completion.TrySetCanceled(cancellationToken);
-            });
-            await completion.Task;
-        }, cancellationToken);
+                void Completed(object? sender, CoreWebView2NavigationCompletedEventArgs args)
+                {
+                    if (expectedNavigationId is null || args.NavigationId != expectedNavigationId)
+                    {
+                        return;
+                    }
+
+                    _webView.CoreWebView2.NavigationStarting -= Started;
+                    _webView.CoreWebView2.NavigationCompleted -= Completed;
+                    if (args.IsSuccess)
+                    {
+                        completion.TrySetResult();
+                    }
+                    else
+                    {
+                        completion.TrySetException(new InvalidOperationException(
+                            $"Browser navigation failed: {args.WebErrorStatus}."));
+                    }
+                }
+
+                _webView.CoreWebView2.NavigationStarting += Started;
+                _webView.CoreWebView2.NavigationCompleted += Completed;
+                _webView.CoreWebView2.Navigate(uri.AbsoluteUri);
+                using var registration = cancellationToken.Register(() =>
+                {
+                    _webView.CoreWebView2.NavigationStarting -= Started;
+                    _webView.CoreWebView2.NavigationCompleted -= Completed;
+                    completion.TrySetCanceled(cancellationToken);
+                });
+                try
+                {
+                    await completion.Task.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
+                }
+                finally
+                {
+                    _webView.CoreWebView2.NavigationStarting -= Started;
+                    _webView.CoreWebView2.NavigationCompleted -= Completed;
+                }
+            }, cancellationToken);
+        }
+        finally
+        {
+            _operationGate.Release();
+        }
     }
 
     public async Task<bool> IsLoggedInAsync(CancellationToken cancellationToken)
@@ -104,12 +135,54 @@ public sealed class WebView2BrowserSession : IBrowserSession
     public Task<PageResult<ProductPageState>> ReadProductAsync(CancellationToken cancellationToken) =>
         ExecuteEmbeddedAsync<ProductPageState>("product-page.js", null, cancellationToken);
 
-    public Task<PageResult<PurchaseStartResult>> BeginPurchaseAsync(
+    public async Task<PageResult<PurchaseStartResult>> BeginPurchaseAsync(
         OrderTask task,
-        CancellationToken cancellationToken) => ExecuteEmbeddedAsync<PurchaseStartResult>(
-            "product-page.js",
-            new { action = "beginPurchase", task },
-            cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        await _operationGate.WaitAsync(cancellationToken);
+        try
+        {
+            var purchase = await ExecuteEmbeddedAsync<PurchaseStartResult>(
+                "product-page.js",
+                new { action = "beginPurchase", task },
+                cancellationToken);
+            if (!purchase.Ok)
+            {
+                return purchase;
+            }
+
+            var deadline = DateTimeOffset.UtcNow.AddSeconds(15);
+            while (DateTimeOffset.UtcNow < deadline)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    var checkout = await ExecuteEmbeddedAsync<CheckoutState>(
+                        "checkout-page.js",
+                        new { action = "prepare", task },
+                        cancellationToken);
+                    if (checkout.Ok && CheckoutGuard.CanSubmit(checkout.Data!, task))
+                    {
+                        return purchase;
+                    }
+                }
+                catch (Exception) when (!cancellationToken.IsCancellationRequested)
+                {
+                    // The document can be temporarily unavailable while WebView2 commits navigation.
+                }
+
+                await Task.Delay(TimeSpan.FromMilliseconds(250), cancellationToken);
+            }
+
+            return PageResult<PurchaseStartResult>.Failure(
+                PageFailureKind.Navigation,
+                "点击立即购买后，确认订单页未在限定时间内准备完成。");
+        }
+        finally
+        {
+            _operationGate.Release();
+        }
+    }
 
     public Task<PageResult<CheckoutState>> PrepareCheckoutAsync(
         OrderTask task,
@@ -118,11 +191,103 @@ public sealed class WebView2BrowserSession : IBrowserSession
             new { action = "prepare", task },
             cancellationToken);
 
-    public Task<PageResult<SubmitResult>> SubmitOnceAsync(CancellationToken cancellationToken) =>
-        ExecuteEmbeddedAsync<SubmitResult>(
-            "checkout-page.js",
-            new { action = "submit" },
-            cancellationToken);
+    public async Task<PageResult<SubmitResult>> SubmitOnceAsync(CancellationToken cancellationToken)
+    {
+        await _operationGate.WaitAsync(cancellationToken);
+        ulong? submitNavigationId = null;
+        var navigationStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var navigationCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Started(object? sender, CoreWebView2NavigationStartingEventArgs args)
+        {
+            submitNavigationId ??= args.NavigationId;
+            navigationStarted.TrySetResult();
+        }
+
+        void Completed(object? sender, CoreWebView2NavigationCompletedEventArgs args)
+        {
+            if (submitNavigationId == args.NavigationId)
+            {
+                navigationCompleted.TrySetResult();
+            }
+        }
+
+        try
+        {
+            await OnUiThreadAsync(() =>
+            {
+                _webView.CoreWebView2.NavigationStarting += Started;
+                _webView.CoreWebView2.NavigationCompleted += Completed;
+                return Task.CompletedTask;
+            }, cancellationToken);
+
+            var submitted = await ExecuteEmbeddedAsync<SubmitResult>(
+                "checkout-page.js",
+                new { action = "submit" },
+                cancellationToken);
+            if (!submitted.Ok)
+            {
+                return submitted;
+            }
+
+            var result = submitted;
+            var deadline = DateTimeOffset.UtcNow.AddSeconds(5);
+            while (DateTimeOffset.UtcNow < deadline)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    var observed = await ExecuteEmbeddedAsync<SubmitResult>(
+                        "checkout-page.js",
+                        new { action = "observe" },
+                        cancellationToken);
+                    if (!observed.Ok || observed.Data!.ExplicitFailure || observed.Data.ExplicitlyAccepted)
+                    {
+                        result = observed;
+                        break;
+                    }
+                }
+                catch (Exception) when (!cancellationToken.IsCancellationRequested)
+                {
+                    // A submit-triggered navigation may briefly make script execution unavailable.
+                }
+
+                await Task.Delay(TimeSpan.FromMilliseconds(250), cancellationToken);
+            }
+
+            if (!navigationStarted.Task.IsCompleted)
+            {
+                await Task.WhenAny(
+                    navigationStarted.Task,
+                    Task.Delay(TimeSpan.FromSeconds(1), cancellationToken));
+            }
+
+            if (navigationStarted.Task.IsCompleted)
+            {
+                try
+                {
+                    await navigationCompleted.Task.WaitAsync(TimeSpan.FromSeconds(20), cancellationToken);
+                }
+                catch (TimeoutException)
+                {
+                    return PageResult<SubmitResult>.Failure(
+                        PageFailureKind.Ambiguous,
+                        "提交触发的页面跳转仍未完成，已停止自动操作以避免中断提交或重复下单。");
+                }
+            }
+
+            return result;
+        }
+        finally
+        {
+            await OnUiThreadAsync(() =>
+            {
+                _webView.CoreWebView2.NavigationStarting -= Started;
+                _webView.CoreWebView2.NavigationCompleted -= Completed;
+                return Task.CompletedTask;
+            }, CancellationToken.None);
+            _operationGate.Release();
+        }
+    }
 
     public Task<PageResult<IReadOnlyList<PendingOrder>>> ReadPendingOrdersAsync(
         CancellationToken cancellationToken) => ExecuteEmbeddedAsync<IReadOnlyList<PendingOrder>>(

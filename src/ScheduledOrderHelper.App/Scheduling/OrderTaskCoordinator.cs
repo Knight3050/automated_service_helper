@@ -24,19 +24,22 @@ public sealed class OrderTaskCoordinator
     private readonly IClock _clock;
     private readonly RetryPolicy _retryPolicy;
     private readonly INotificationService _notifications;
+    private readonly IDiagnosticLogger _diagnostics;
 
     public OrderTaskCoordinator(
         ITaskRepository repository,
         IBrowserSession browser,
         IClock clock,
         RetryPolicy retryPolicy,
-        INotificationService notifications)
+        INotificationService notifications,
+        IDiagnosticLogger? diagnostics = null)
     {
         _repository = repository;
         _browser = browser;
         _clock = clock;
         _retryPolicy = retryPolicy;
         _notifications = notifications;
+        _diagnostics = diagnostics ?? NullDiagnosticLogger.Instance;
     }
 
     public async Task<OrderTask> RunAsync(Guid taskId, CancellationToken cancellationToken)
@@ -60,12 +63,37 @@ public sealed class OrderTaskCoordinator
             Transition(task, TaskEvent.BeginPreflight);
             await SaveAsync(task, cancellationToken);
 
-            if (!await _browser.IsLoggedInAsync(cancellationToken))
+            bool loggedIn;
+            try
+            {
+                loggedIn = await _browser.IsLoggedInAsync(cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                return await NeedsUserActionAsync(
+                    task,
+                    $"无法确认淘宝登录状态：{exception.Message}",
+                    cancellationToken);
+            }
+
+            if (!loggedIn)
             {
                 return await NeedsUserActionAsync(task, "淘宝登录已失效，请重新登录。", cancellationToken);
             }
 
             var product = await ReadProductAsync(task, cancellationToken);
+            while (!product.Ok &&
+                   !RequiresUser(product.Error!.Kind) &&
+                   _clock.UtcNow < task.ScheduledAt)
+            {
+                await _clock.DelayAsync(_retryPolicy.ErrorDelay(0), cancellationToken);
+                product = await ReadProductAsync(task, cancellationToken);
+            }
+
             if (!product.Ok)
             {
                 return await NeedsUserActionAsync(task, product.Error!.Message, cancellationToken);
@@ -82,6 +110,14 @@ public sealed class OrderTaskCoordinator
             }
 
             var baselineResult = await ReadPendingOrdersAsync(cancellationToken);
+            while (!baselineResult.Ok &&
+                   !RequiresUser(baselineResult.Error!.Kind) &&
+                   _clock.UtcNow < task.ScheduledAt)
+            {
+                await _clock.DelayAsync(_retryPolicy.ErrorDelay(0), cancellationToken);
+                baselineResult = await ReadPendingOrdersAsync(cancellationToken);
+            }
+
             if (!baselineResult.Ok)
             {
                 return await NeedsUserActionAsync(task, baselineResult.Error!.Message, cancellationToken);
@@ -125,7 +161,10 @@ public sealed class OrderTaskCoordinator
                 }
 
                 Transition(task, TaskEvent.SubmitRequested);
-                var purchase = await _browser.BeginPurchaseAsync(task, cancellationToken);
+                var purchase = await TryPageAsync(
+                    () => _browser.BeginPurchaseAsync(task, cancellationToken),
+                    "打开确认订单页失败",
+                    cancellationToken);
                 if (!purchase.Ok)
                 {
                     Transition(task, TaskEvent.ExplicitFailure);
@@ -139,8 +178,24 @@ public sealed class OrderTaskCoordinator
                     continue;
                 }
 
-                var checkout = await _browser.PrepareCheckoutAsync(task, cancellationToken);
-                if (!checkout.Ok || !CheckoutGuard.CanSubmit(checkout.Data!, task))
+                var checkout = await TryPageAsync(
+                    () => _browser.PrepareCheckoutAsync(task, cancellationToken),
+                    "读取确认订单页失败",
+                    cancellationToken);
+                if (!checkout.Ok)
+                {
+                    if (RequiresUser(checkout.Error!.Kind))
+                    {
+                        return await NeedsUserActionAsync(task, checkout.Error.Message, cancellationToken);
+                    }
+
+                    Transition(task, TaskEvent.ExplicitFailure);
+                    await SaveAsync(task, cancellationToken);
+                    await _clock.DelayAsync(_retryPolicy.ErrorDelay(0), cancellationToken);
+                    continue;
+                }
+
+                if (!CheckoutGuard.CanSubmit(checkout.Data!, task))
                 {
                     return await NeedsUserActionAsync(
                         task,
@@ -150,10 +205,47 @@ public sealed class OrderTaskCoordinator
 
                 task.IncrementAttempt();
                 await SaveAsync(task, cancellationToken);
-                var submit = await _browser.SubmitOnceAsync(cancellationToken);
+                var submit = await TryPageAsync(
+                    () => _browser.SubmitOnceAsync(cancellationToken),
+                    "提交结果暂时无法确认",
+                    cancellationToken);
                 Transition(task, TaskEvent.SubmitClicked);
                 await SaveAsync(task, cancellationToken);
-                var explicitlyFailed = submit.Ok && submit.Data!.ExplicitFailure;
+                if (!submit.Ok && RequiresUser(submit.Error!.Kind))
+                {
+                    if (submit.Error.Kind is PageFailureKind.CaptchaRequired or PageFailureKind.RiskControl)
+                    {
+                        var safetyCheck = await ReadPendingOrdersAsync(cancellationToken);
+                        if (safetyCheck.Ok)
+                        {
+                            var safetyMatch = OrderMatcher.Match(
+                                new OrderSnapshot(task.BaselineOrderIds),
+                                safetyCheck.Data!,
+                                task);
+                            if (safetyMatch.Kind == OrderMatchKind.UniqueMatch)
+                            {
+                                task.MarkSucceeded(safetyMatch.Order!.OrderId, _clock.UtcNow);
+                                await SaveAsync(task, cancellationToken);
+                                await _notifications.ShowSuccessAsync(task, cancellationToken);
+                                return task;
+                            }
+
+                            if (safetyMatch.Kind == OrderMatchKind.Ambiguous)
+                            {
+                                return await NeedsUserActionAsync(
+                                    task,
+                                    "安全验证后发现订单证据不完整或存在多个候选，请人工检查待付款订单。",
+                                    cancellationToken);
+                            }
+                        }
+                    }
+
+                    return await NeedsUserActionAsync(task, submit.Error.Message, cancellationToken);
+                }
+
+                var explicitlySoldOut = submit.Ok &&
+                                        submit.Data!.ExplicitFailure &&
+                                        submit.Data.FailureKind == PageFailureKind.SoldOut;
 
                 while (_clock.UtcNow < task.Deadline)
                 {
@@ -177,12 +269,9 @@ public sealed class OrderTaskCoordinator
                             return await NeedsUserActionAsync(task, "发现多笔可能匹配的待付款订单。", cancellationToken);
                         }
 
-                        if (explicitlyFailed)
+                        if (explicitlySoldOut)
                         {
-                            Transition(task, TaskEvent.ExplicitFailure);
-                            await SaveAsync(task, cancellationToken);
-                            await _clock.DelayAsync(_retryPolicy.ErrorDelay(0), cancellationToken);
-                            break;
+                            return await SoldOutAsync(task, cancellationToken);
                         }
                     }
                     else if (RequiresUser(currentOrders.Error!.Kind))
@@ -229,15 +318,40 @@ public sealed class OrderTaskCoordinator
         OrderTask task,
         CancellationToken cancellationToken)
     {
-        await _browser.NavigateAsync(new Uri(task.ProductUrl), cancellationToken);
-        return await _browser.ReadProductAsync(cancellationToken);
+        return await TryPageAsync(async () =>
+        {
+            await _browser.NavigateAsync(new Uri(task.ProductUrl), cancellationToken);
+            return await _browser.ReadProductAsync(cancellationToken);
+        }, "读取商品页失败", cancellationToken);
     }
 
     private async Task<PageResult<IReadOnlyList<PendingOrder>>> ReadPendingOrdersAsync(
         CancellationToken cancellationToken)
     {
-        await _browser.NavigateAsync(PendingOrdersUri, cancellationToken);
-        return await _browser.ReadPendingOrdersAsync(cancellationToken);
+        return await TryPageAsync(async () =>
+        {
+            await _browser.NavigateAsync(PendingOrdersUri, cancellationToken);
+            return await _browser.ReadPendingOrdersAsync(cancellationToken);
+        }, "读取待付款订单失败", cancellationToken);
+    }
+
+    private static async Task<PageResult<T>> TryPageAsync<T>(
+        Func<Task<PageResult<T>>> action,
+        string context,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await action();
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            return PageResult<T>.Failure(PageFailureKind.Network, $"{context}：{exception.Message}");
+        }
     }
 
     private async Task WaitUntilAsync(DateTimeOffset target, CancellationToken cancellationToken)
@@ -333,8 +447,21 @@ public sealed class OrderTaskCoordinator
         return task;
     }
 
-    private Task SaveAsync(OrderTask task, CancellationToken cancellationToken) =>
-        _repository.SaveAsync(task, cancellationToken);
+    private async Task SaveAsync(OrderTask task, CancellationToken cancellationToken)
+    {
+        await _repository.SaveAsync(task, cancellationToken);
+        try
+        {
+            await _diagnostics.LogAsync(
+                "Task",
+                $"Task {task.Id} status={task.Status} product={task.ProductId} attempts={task.AttemptCount}",
+                cancellationToken);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Diagnostics must never change ordering behavior or task persistence.
+        }
+    }
 
     private static bool MatchesConfiguredProduct(ProductPageState product, OrderTask task) =>
         !product.Ambiguous &&

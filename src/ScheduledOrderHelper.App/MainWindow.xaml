@@ -57,17 +57,23 @@
                         <StackPanel Grid.Column="0">
                             <TextBlock Text="数量" FontWeight="SemiBold" />
                             <TextBox Margin="0,4,0,0" Height="32"
-                                     Text="{Binding Quantity, UpdateSourceTrigger=PropertyChanged}" />
+                                     Text="{Binding QuantityText, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Margin="0,3,0,0" FontSize="11" Foreground="#B42318"
+                                       Text="{Binding QuantityError}" TextWrapping="Wrap" />
                         </StackPanel>
                         <StackPanel Grid.Column="2">
                             <TextBlock Text="最高订单金额（元）" FontWeight="SemiBold" />
                             <TextBox Margin="0,4,0,0" Height="32"
-                                     Text="{Binding MaximumAmount, UpdateSourceTrigger=PropertyChanged}" />
+                                     Text="{Binding MaximumAmountText, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Margin="0,3,0,0" FontSize="11" Foreground="#B42318"
+                                       Text="{Binding MaximumAmountError}" TextWrapping="Wrap" />
                         </StackPanel>
                     </Grid>
 
                     <TextBlock Margin="0,12,0,4" Text="执行时间（yyyy-MM-dd HH:mm）" FontWeight="SemiBold" />
                     <TextBox Height="32" Text="{Binding ScheduledAtText, UpdateSourceTrigger=PropertyChanged}" />
+                    <TextBlock Margin="0,3,0,0" FontSize="11" Foreground="#B42318"
+                               Text="{Binding ScheduledAtError}" TextWrapping="Wrap" />
                     <TextBlock Margin="0,3,0,0" FontSize="11" Foreground="#72777D"
                                Text="{Binding TimeZoneDisplay}" TextWrapping="Wrap" />
 

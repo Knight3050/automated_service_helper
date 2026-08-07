@@ -2,6 +2,7 @@
 **/obj/
 .vs/
 artifacts/
+node_modules/
 .worktrees/
 *.user
 *.suo

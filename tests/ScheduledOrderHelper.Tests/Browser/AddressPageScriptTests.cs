@@ -1,0 +1,75 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
+using ScheduledOrderHelper.App.Browser;
+
+namespace ScheduledOrderHelper.Tests.Browser;
+
+public sealed class AddressPageScriptTests
+{
+    [Fact]
+    public async Task UniqueVisibleDefaultAddress_ReturnsMaskedSummaryWithoutClicking()
+    {
+        var output = await RunAsync("address-default.html");
+        using var document = JsonDocument.Parse(output);
+        var root = document.RootElement;
+        var result = PageScriptRunner.Deserialize<DefaultAddressState>(root.GetProperty("result").GetRawText());
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal("张** / 138****0000 / 上海市浦东新区 / ***路 8 号", result.Data!.Summary);
+        Assert.Equal(0, root.GetProperty("clicks").GetInt32());
+    }
+
+    [Theory]
+    [InlineData("address-none.html")]
+    [InlineData("address-duplicate-default.html")]
+    public async Task MissingOrDuplicateDefaultAddress_ReturnsSanitizedAmbiguousFailure(string fixture)
+    {
+        var output = await RunAsync(fixture);
+        using var document = JsonDocument.Parse(output);
+        var root = document.RootElement;
+        var result = PageScriptRunner.Deserialize<DefaultAddressState>(root.GetProperty("result").GetRawText());
+
+        Assert.False(result.Ok);
+        Assert.Equal(PageFailureKind.Ambiguous, result.Error!.Kind);
+        Assert.DoesNotContain("张**", result.Error.Message);
+        Assert.DoesNotContain("138****0000", result.Error.Message);
+        Assert.Equal(0, root.GetProperty("clicks").GetInt32());
+    }
+
+    private static async Task<string> RunAsync(string fixture)
+    {
+        var root = FindRepositoryRoot();
+        var startInfo = new ProcessStartInfo("node")
+        {
+            WorkingDirectory = root,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8
+        };
+        startInfo.ArgumentList.Add(Path.Combine(root, "tests", "ScheduledOrderHelper.Tests", "Browser", "run-address-dom.cjs"));
+        startInfo.ArgumentList.Add(Path.Combine(root, "src", "ScheduledOrderHelper.App", "Browser", "Scripts", "address-page.js"));
+        startInfo.ArgumentList.Add(Path.Combine(root, "tests", "ScheduledOrderHelper.Tests", "Fixtures", fixture));
+
+        using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("Unable to start Node.js.");
+        var output = await process.StandardOutput.ReadToEndAsync();
+        var error = await process.StandardError.ReadToEndAsync();
+        await process.WaitForExitAsync();
+        Assert.True(process.ExitCode == 0, error);
+        return output;
+    }
+
+    private static string FindRepositoryRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "ScheduledOrderHelper.sln")))
+        {
+            directory = directory.Parent;
+        }
+
+        return directory?.FullName ?? throw new DirectoryNotFoundException("Repository root was not found.");
+    }
+}

@@ -146,6 +146,12 @@ public sealed class WebView2BrowserSession : IBrowserSession
             new { action = "resolvePrice", request },
             cancellationToken);
 
+    public Task<PageResult<DefaultAddressState>> ReadDefaultAddressAsync(
+        CancellationToken cancellationToken) => ExecuteEmbeddedAsync<DefaultAddressState>(
+            "address-page.js",
+            null,
+            cancellationToken);
+
     public async Task<PageResult<PurchaseStartResult>> BeginPurchaseAsync(
         OrderTask task,
         CancellationToken cancellationToken)

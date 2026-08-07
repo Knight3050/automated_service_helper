@@ -35,6 +35,9 @@ internal sealed class FakeBrowserSession : IBrowserSession
 
     public Func<ProductPriceRequest, CancellationToken, Task<PageResult<ProductPriceResult>>>? ProductPriceResolver { get; set; }
 
+    public PageResult<DefaultAddressState> DefaultAddressResult { get; set; } =
+        PageResult<DefaultAddressState>.Success(new DefaultAddressState("张** / 138****0000 / 上海市***路"));
+
     public Task InitializeAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
     public Task NavigateAsync(Uri uri, CancellationToken cancellationToken)
@@ -73,6 +76,9 @@ internal sealed class FakeBrowserSession : IBrowserSession
             : Task.FromResult(
                 PageResult<ProductPriceResult>.Success(
                     new ProductPriceResult(299m, request.PropertySelections)));
+
+    public Task<PageResult<DefaultAddressState>> ReadDefaultAddressAsync(
+        CancellationToken cancellationToken) => Task.FromResult(DefaultAddressResult);
 
     public Task<PageResult<PurchaseStartResult>> BeginPurchaseAsync(
         OrderTask task,

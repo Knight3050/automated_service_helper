@@ -33,6 +33,8 @@ internal sealed class FakeBrowserSession : IBrowserSession
 
     public PageError? SubmitPageFailure { get; set; }
 
+    public Func<ProductPriceRequest, CancellationToken, Task<PageResult<ProductPriceResult>>>? ProductPriceResolver { get; set; }
+
     public Task InitializeAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
     public Task NavigateAsync(Uri uri, CancellationToken cancellationToken)
@@ -66,9 +68,11 @@ internal sealed class FakeBrowserSession : IBrowserSession
 
     public Task<PageResult<ProductPriceResult>> ResolveProductPriceAsync(
         ProductPriceRequest request,
-        CancellationToken cancellationToken) => Task.FromResult(
-            PageResult<ProductPriceResult>.Success(
-                new ProductPriceResult(299m, request.PropertySelections)));
+        CancellationToken cancellationToken) => ProductPriceResolver is not null
+            ? ProductPriceResolver(request, cancellationToken)
+            : Task.FromResult(
+                PageResult<ProductPriceResult>.Success(
+                    new ProductPriceResult(299m, request.PropertySelections)));
 
     public Task<PageResult<PurchaseStartResult>> BeginPurchaseAsync(
         OrderTask task,

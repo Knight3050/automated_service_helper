@@ -25,6 +25,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     private decimal? _currentUnitPrice;
     private ProductPriceSource _priceSource = ProductPriceSource.DisplayedPriceFallback;
     private long _priceResolutionVersion;
+    private string _priceResolutionError = string.Empty;
     private bool _hasActiveTask;
     private string _statusText = "请先在右侧登录淘宝，然后输入商品链接。";
 
@@ -108,7 +109,12 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
     public ProductPriceSource PriceSource => _priceSource;
 
-    public long BeginPriceResolution() => ++_priceResolutionVersion;
+    public long BeginPriceResolution()
+    {
+        _priceResolutionError = string.Empty;
+        OnPropertyChanged(nameof(MaximumAmountError));
+        return ++_priceResolutionVersion;
+    }
 
     public bool TryApplyResolvedPrice(long version, decimal unitPrice, ProductPriceSource source)
     {
@@ -119,14 +125,36 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
         _currentUnitPrice = unitPrice;
         _priceSource = source;
+        _priceResolutionError = string.Empty;
         OnPropertyChanged(nameof(PriceSource));
+        OnPropertyChanged(nameof(MaximumAmountHint));
         RecalculateMaximumAmount();
+        return true;
+    }
+
+    public bool TryApplyPriceFailure(long version, string message)
+    {
+        if (version != _priceResolutionVersion)
+        {
+            return false;
+        }
+
+        _currentUnitPrice = null;
+        _priceResolutionError = message.Trim();
+        RecalculateMaximumAmount();
+        OnPropertyChanged(nameof(MaximumAmountError));
         return true;
     }
 
     public string QuantityError => TryParseQuantity(out _) ? string.Empty : "请输入大于 0 的整数。";
 
-    public string MaximumAmountError => TryParseMaximumAmount(out _) ? string.Empty : "请输入大于 0 的金额。";
+    public string MaximumAmountError => !string.IsNullOrWhiteSpace(_priceResolutionError)
+        ? _priceResolutionError
+        : TryParseMaximumAmount(out _) ? string.Empty : "无法计算有效的最高订单金额。";
+
+    public string MaximumAmountHint => PriceSource == ProductPriceSource.ExactCombination
+        ? "按所选属性组合价格计算"
+        : "按当前展示价计算";
 
     public string ScheduledAtError => TryParseScheduledAt(out var value) && value > _clock.UtcNow
         ? string.Empty
@@ -189,6 +217,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             _currentUnitPrice = product.Price.Value;
             _priceSource = ProductPriceSource.DisplayedPriceFallback;
             OnPropertyChanged(nameof(PriceSource));
+            OnPropertyChanged(nameof(MaximumAmountHint));
             RecalculateMaximumAmount();
         }
 
@@ -261,6 +290,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             _currentUnitPrice = _baselineUnitPrice;
             _priceSource = ProductPriceSource.DisplayedPriceFallback;
             OnPropertyChanged(nameof(PriceSource));
+            OnPropertyChanged(nameof(MaximumAmountHint));
             RecalculateMaximumAmount();
             return;
         }

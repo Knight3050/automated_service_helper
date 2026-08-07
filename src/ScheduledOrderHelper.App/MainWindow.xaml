@@ -92,6 +92,8 @@
                                      Text="{Binding MaximumAmountText, Mode=OneWay}" />
                             <TextBlock Margin="0,3,0,0" FontSize="11" Foreground="#B42318"
                                        Text="{Binding MaximumAmountError}" TextWrapping="Wrap" />
+                            <TextBlock Margin="0,3,0,0" FontSize="11" Foreground="#72777D"
+                                       Text="{Binding MaximumAmountHint}" TextWrapping="Wrap" />
                         </StackPanel>
                     </Grid>
 

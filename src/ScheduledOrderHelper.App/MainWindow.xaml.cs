@@ -18,6 +18,7 @@ public partial class MainWindow : Window
     private readonly IClock _clock;
     private readonly MainWindowViewModel _viewModel;
     private readonly WebView2BrowserSession _browser;
+    private readonly ProductPriceCoordinator _priceCoordinator;
     private readonly OrderTaskCoordinator _coordinator;
     private readonly TrayIconService _trayIcon;
     private readonly PowerModeMonitor _powerModeMonitor;
@@ -33,6 +34,8 @@ public partial class MainWindow : Window
         _repository = new JsonTaskRepository(paths.TaskStoreFile);
         _viewModel = new MainWindowViewModel(_clock);
         _browser = new WebView2BrowserSession(BrowserView, paths.WebView2DataDirectory);
+        _priceCoordinator = new ProductPriceCoordinator(_browser, _viewModel);
+        _viewModel.PriceResolutionRequested += ViewModel_PriceResolutionRequested;
         var notifications = new DesktopNotificationService(new WpfAlertPresenter(this));
         var diagnostics = new FileDiagnosticLogger(paths.LogDirectory);
         _coordinator = new OrderTaskCoordinator(
@@ -97,6 +100,7 @@ public partial class MainWindow : Window
 
         try
         {
+            _priceCoordinator.Cancel();
             _viewModel.StatusText = "正在读取商品页面…";
             await _browser.NavigateAsync(link!.Uri, CancellationToken.None);
             var result = await _browser.ReadProductAsync(CancellationToken.None);
@@ -123,6 +127,7 @@ public partial class MainWindow : Window
 
         try
         {
+            _priceCoordinator.Cancel();
             var task = _viewModel.BuildTask();
             _viewModel.HasActiveTask = true;
             if (!await _repository.TryCreateAsync(task, CancellationToken.None))
@@ -317,9 +322,23 @@ public partial class MainWindow : Window
 
             _allowExit = true;
             _taskCancellation?.Cancel();
+            _viewModel.PriceResolutionRequested -= ViewModel_PriceResolutionRequested;
+            _priceCoordinator.Dispose();
             _powerModeMonitor.Dispose();
             _trayIcon.Dispose();
             System.Windows.Application.Current.Shutdown();
         });
+    }
+
+    private async void ViewModel_PriceResolutionRequested(
+        object? sender,
+        ProductPriceResolutionRequest request)
+    {
+        if (_activeTask is not null)
+        {
+            return;
+        }
+
+        await _priceCoordinator.ResolveAsync(request, CancellationToken.None);
     }
 }

@@ -8,6 +8,87 @@ namespace ScheduledOrderHelper.Tests.Browser;
 public sealed class ProductPageScriptTests
 {
     [Fact]
+    public async Task ProductDom_ReadsIndependentGroupsFromMainRegionAndExcludesFloatingSku()
+    {
+        var root = FindRepositoryRoot();
+        var startInfo = new ProcessStartInfo("node")
+        {
+            WorkingDirectory = root,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8
+        };
+        startInfo.ArgumentList.Add(Path.Combine(root, "tests", "ScheduledOrderHelper.Tests", "Browser", "run-product-properties-dom.cjs"));
+        startInfo.ArgumentList.Add(Path.Combine(root, "src", "ScheduledOrderHelper.App", "Browser", "Scripts", "product-page.js"));
+        startInfo.ArgumentList.Add(Path.Combine(root, "tests", "ScheduledOrderHelper.Tests", "Fixtures", "product-properties-main-region.html"));
+
+        using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("Unable to start Node.js.");
+        var output = await process.StandardOutput.ReadToEndAsync();
+        var error = await process.StandardError.ReadToEndAsync();
+        await process.WaitForExitAsync();
+
+        Assert.True(process.ExitCode == 0, error);
+        var result = PageScriptRunner.Deserialize<ProductPageState>(output);
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Collection(
+            result.Data!.PropertyGroups,
+            color =>
+            {
+                Assert.Equal("color", color.Key);
+                Assert.Equal("颜色分类", color.Name);
+                Assert.Collection(
+                    color.Options,
+                    option => Assert.Equal("standard", option.Id),
+                    option => Assert.Equal("vlog", option.Id),
+                    option =>
+                    {
+                        Assert.Equal("pearl", option.Id);
+                        Assert.True(option.Disabled);
+                    });
+            },
+            plan =>
+            {
+                Assert.Equal("plan", plan.Key);
+                Assert.Equal("套餐", plan.Name);
+                Assert.Equal(3, plan.Options.Count);
+            });
+        Assert.DoesNotContain(result.Data.PropertyGroups.SelectMany(group => group.Options), option => option.Id == "wrong");
+    }
+
+    [Fact]
+    public async Task ProductDom_DuplicateVisibleGroupNames_ReturnsAmbiguous()
+    {
+        var root = FindRepositoryRoot();
+        var startInfo = new ProcessStartInfo("node")
+        {
+            WorkingDirectory = root,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8
+        };
+        startInfo.ArgumentList.Add(Path.Combine(root, "tests", "ScheduledOrderHelper.Tests", "Browser", "run-product-properties-dom.cjs"));
+        startInfo.ArgumentList.Add(Path.Combine(root, "src", "ScheduledOrderHelper.App", "Browser", "Scripts", "product-page.js"));
+        startInfo.ArgumentList.Add(Path.Combine(root, "tests", "ScheduledOrderHelper.Tests", "Fixtures", "product-properties-main-region.html"));
+        startInfo.ArgumentList.Add("duplicate-name");
+
+        using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("Unable to start Node.js.");
+        var output = await process.StandardOutput.ReadToEndAsync();
+        var error = await process.StandardError.ReadToEndAsync();
+        await process.WaitForExitAsync();
+
+        Assert.True(process.ExitCode == 0, error);
+        var result = PageScriptRunner.Deserialize<ProductPageState>(output);
+        Assert.False(result.Ok);
+        Assert.Equal(PageFailureKind.Ambiguous, result.Error!.Kind);
+    }
+
+    [Fact]
     public async Task ProductFixture_ReturnsProductSkuPriceAndSaleTime()
     {
         var root = FindRepositoryRoot();

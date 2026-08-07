@@ -21,36 +21,124 @@
     return style.display !== "none" && style.visibility !== "hidden" && style.opacity !== "0";
   };
   const uniqueElements = selector => [...new Set([...document.querySelectorAll(selector)])].filter(isVisible);
+  const isFloatingRegion = element => {
+    for (let current = element; current && current !== document.documentElement; current = current.parentElement) {
+      const style = window.getComputedStyle(current);
+      const marker = normalizeText(`${current.className || ""} ${current.getAttribute("role") || ""}`);
+      if (style.position === "fixed" ||
+          style.position === "sticky" ||
+          current.hasAttribute("data-floating-sku") ||
+          /dialog|modal|drawer/i.test(marker)) {
+        return true;
+      }
+    }
+    return false;
+  };
+  const buyButtonSelector = "button, [role='button'], [data-buy-now]";
+  const quantitySelector = "[data-quantity], input[type='number'], input[name*='quantity'], input[name*='amount']";
+  const groupSelector = "[data-property-group], [data-prop-group], [class*='SkuItem'], [class*='skuItem'], [class*='PropertyItem'], [class*='propertyItem']";
+  const optionSelector = "[data-property-option], [data-sku-id], [data-value], [role='radio'], [role='option'], button";
+  const findBuyButtons = root => [...root.querySelectorAll(buyButtonSelector)]
+    .filter(isVisible)
+    .filter(element => !isFloatingRegion(element))
+    .filter(element => /^(立即购买|马上抢|立即抢购)$/.test(normalizeText(element.textContent)) || element.hasAttribute("data-buy-now"));
+  const hasPropertyControls = root =>
+    root.querySelector(groupSelector) !== null ||
+    root.querySelector("[data-property-option], [data-sku-id], [role='radio'], [role='option']") !== null;
+  const isPurchaseRegion = region =>
+    isVisible(region) &&
+    !isFloatingRegion(region) &&
+    region.querySelector(quantitySelector) !== null &&
+    findBuyButtons(region).length === 1 &&
+    hasPropertyControls(region);
+  const findMainPurchaseRegion = () => {
+    const explicit = uniqueElements("[data-main-purchase], [data-purchase-panel], [class*='PurchasePanel'], [class*='purchasePanel']")
+      .filter(isPurchaseRegion);
+    if (explicit.length === 1) return { ok: true, region: explicit[0], message: "" };
+    if (explicit.length > 1) return { ok: false, region: null, message: "检测到多个商品主购买区域。" };
+
+    const derived = [];
+    for (const button of findBuyButtons(document)) {
+      let current = button.parentElement;
+      while (current && current !== document.documentElement) {
+        if (isPurchaseRegion(current)) {
+          derived.push(current);
+          break;
+        }
+        current = current.parentElement;
+      }
+    }
+    const unique = [...new Set(derived)];
+    return unique.length === 1
+      ? { ok: true, region: unique[0], message: "" }
+      : { ok: false, region: null, message: unique.length === 0 ? "无法确认商品主购买区域。" : "检测到多个商品主购买区域。" };
+  };
+  const parsePropertyOption = element => {
+    const text = normalizeText(element.getAttribute("aria-label") || element.textContent);
+    const classText = normalizeText(element.className);
+    return {
+      id: element.dataset.propertyOption || element.dataset.skuId || element.dataset.value || element.getAttribute("value") || text,
+      text,
+      disabled: element.disabled === true ||
+        element.getAttribute("aria-disabled") === "true" ||
+        /disabled|sold.?out|售罄|无货|敬请期待/i.test(`${classText} ${text}`),
+      selected: element.getAttribute("aria-checked") === "true" ||
+        element.getAttribute("aria-selected") === "true" ||
+        /selected|active/i.test(classText),
+      element
+    };
+  };
+  const collectPropertyGroups = region => {
+    const groupElements = [...region.querySelectorAll(groupSelector)]
+      .filter(isVisible)
+      .filter(element => !isFloatingRegion(element));
+    const groups = groupElements.map((group, index) => {
+      const optionElements = [...group.querySelectorAll(optionSelector)]
+        .filter(isVisible)
+        .filter(element => !element.hasAttribute("data-buy-now"));
+      const options = optionElements.map(parsePropertyOption).filter(option => option.id && option.text);
+      const titleElements = [...group.querySelectorAll("[data-property-name], [data-name], dt, label, [class*='Label'], [class*='label']")]
+        .filter(isVisible);
+      const titleValues = [...new Set(titleElements.map(element => normalizeText(element.textContent)).filter(Boolean))];
+      const name = normalizeText(group.dataset.propertyName || group.getAttribute("aria-label") || titleValues[0]);
+      const key = String(group.dataset.propertyGroup || group.dataset.propGroup || group.dataset.propertyId || name || `group-${index + 1}`);
+      return { key, name, options };
+    }).filter(group => group.name && group.options.length > 0);
+
+    if (groups.length === 0) {
+      const legacyOptions = [...region.querySelectorAll("[data-sku-id], [role='radio'], [role='option']")]
+        .filter(isVisible)
+        .map(parsePropertyOption)
+        .filter(option => option.id && option.text);
+      if (legacyOptions.length > 0) groups.push({ key: "sku", name: "规格", options: legacyOptions });
+    }
+
+    const duplicateKeys = new Set(groups.map(group => group.key)).size !== groups.length;
+    const duplicateNames = new Set(groups.map(group => normalizeText(group.name))).size !== groups.length;
+    const invalidGroup = groups.some(group =>
+      new Set(group.options.map(option => `${option.id}\u0000${option.text}`)).size !== group.options.length);
+    return duplicateKeys || duplicateNames || invalidGroup || groups.length === 0
+      ? { ok: false, groups: [], message: "商品属性组缺失、重复或无法唯一确认。" }
+      : { ok: true, groups, message: "" };
+  };
 
   const collectDocument = () => {
-    const titleElements = uniqueElements("[data-title], h1, [class*='Title'], [class*='title']");
+    const main = findMainPurchaseRegion();
+    if (!main.ok) return { contractError: main.message };
+    const propertyResult = collectPropertyGroups(main.region);
+    if (!propertyResult.ok) return { contractError: propertyResult.message };
+    const titleElements = [...main.region.querySelectorAll("[data-title], h1, [class*='Title'], [class*='title']")].filter(isVisible);
     const titleValues = [...new Set(titleElements.map(element => normalizeText(element.textContent)).filter(Boolean))];
-    const priceElements = uniqueElements("[data-price], [class*='Price'], [class*='price']");
+    const priceElements = [...main.region.querySelectorAll("[data-price], [class*='Price'], [class*='price']")].filter(isVisible);
     const priceValues = [...new Set(priceElements.map(element => parseMoney(element.textContent)).filter(value => value !== null))];
-    const timeElements = uniqueElements("[data-sale-time], [class*='Time'], [class*='time']");
+    const timeElements = [...main.region.querySelectorAll("[data-sale-time], [class*='Time'], [class*='time']")].filter(isVisible);
     const timeValues = [...new Set(timeElements.map(element => normalizeText(element.textContent)).filter(value => /20\d{2}.*\d{1,2}:\d{2}/.test(value)))];
-    const skuElements = uniqueElements("[data-sku-id], [role='radio'], [role='option'], [class*='Sku'] button, [class*='sku'] button");
-    const skuOptions = skuElements.map(element => {
-      const text = normalizeText(element.getAttribute("aria-label") || element.textContent);
-      const classText = normalizeText(element.className);
-      return {
-        id: element.dataset.skuId || element.dataset.value || element.getAttribute("value") || text,
-        text,
-        disabled: element.disabled === true ||
-          element.getAttribute("aria-disabled") === "true" ||
-          /disabled|sold.?out|售罄|无货/i.test(`${classText} ${text}`),
-        selected: element.getAttribute("aria-checked") === "true" ||
-          element.getAttribute("aria-selected") === "true" ||
-          /selected|active/i.test(classText),
-        element
-      };
-    }).filter(option => option.id && option.text);
+    const skuOptions = propertyResult.groups.flatMap(group => group.options);
     const pageText = normalizeText(document.body?.innerText);
     const explicitProductId = document.body?.dataset.productId || null;
 
-    const buyButtons = uniqueElements("button, [role='button'], [data-buy-now]")
-      .filter(element => /^(立即购买|马上抢|立即抢购)$/.test(normalizeText(element.textContent)) || element.hasAttribute("data-buy-now"));
-    const quantityInputs = uniqueElements("input[type='number'], input[name*='quantity'], input[name*='amount']");
+    const buyButtons = findBuyButtons(main.region);
+    const quantityInputs = [...main.region.querySelectorAll(quantitySelector)].filter(isVisible);
     return {
       url: window.location.href,
       productId: explicitProductId,
@@ -59,6 +147,7 @@
       saleTimeText: timeValues.length === 1 ? timeValues[0] : "",
       soldOutText: /已售罄|暂时缺货|商品已下架/.test(pageText) ? pageText : "",
       skuOptions,
+      propertyGroups: propertyResult.groups,
       buyButtonCount: buyButtons.length,
       buyButton: buyButtons.length === 1 ? buyButtons[0] : null,
       quantityInput: quantityInputs.length === 1 ? quantityInputs[0] : null,
@@ -68,6 +157,9 @@
 
   try {
     const source = input?.fixture || collectDocument();
+    if (source.contractError) {
+      return { ok: false, data: null, error: { kind: "ambiguous", message: source.contractError } };
+    }
     const url = new URL(source.url || window.location.href);
     const productId = String(source.productId || url.searchParams.get("id") || "");
     if (!/^\d+$/.test(productId)) {
@@ -86,6 +178,16 @@
       element: option.element || null
     })).filter(option => option.id && option.text);
     const duplicateSku = new Set(skuOptions.map(option => `${option.id}\u0000${option.text}`)).size !== skuOptions.length;
+    const propertyGroups = (source.propertyGroups || []).map(group => ({
+      key: String(group.key || ""),
+      name: normalizeText(group.name),
+      options: (group.options || []).map(option => ({
+        id: String(option.id || ""),
+        text: normalizeText(option.text),
+        disabled: option.disabled === true,
+        selected: option.selected === true
+      })).filter(option => option.id && option.text)
+    })).filter(group => group.key && group.name && group.options.length > 0);
     const saleTimeText = normalizeText(source.saleTimeText);
     const soldOut = /已售罄|暂时缺货|商品已下架/.test(normalizeText(source.soldOutText)) ||
       (skuOptions.length > 0 && skuOptions.every(option => option.disabled));
@@ -141,6 +243,7 @@
         price: parseMoney(source.priceText),
         soldOut,
         skuOptions: skuOptions.map(({ element, ...option }) => option),
+        propertyGroups,
         selectedSkuId: skuOptions.find(option => option.selected)?.id || null,
         saleTimeText: saleTimeText || null,
         parsedSaleTime: saleTimeText ? parseSaleTime(saleTimeText) : null,

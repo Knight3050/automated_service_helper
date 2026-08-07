@@ -27,6 +27,7 @@ public partial class MainWindow : Window
     private readonly Forms.DateTimePicker _scheduledAtPicker;
     private OrderTask? _activeTask;
     private CancellationTokenSource? _taskCancellation;
+    private CancellationTokenSource? _addressLoginSkipCancellation;
     private bool _allowExit;
 
     public MainWindow()
@@ -116,7 +117,23 @@ public partial class MainWindow : Window
         {
             _priceCoordinator.Cancel();
             _viewModel.StatusText = "正在读取商品和登录账号的默认地址…";
-            var result = await _productSetupWorkflow.RunAsync(link!.Uri, CancellationToken.None);
+            _addressLoginSkipCancellation?.Cancel();
+            _addressLoginSkipCancellation?.Dispose();
+            var addressSkip = new CancellationTokenSource();
+            _addressLoginSkipCancellation = addressSkip;
+            var progress = new Progress<ProductSetupProgress>(value =>
+            {
+                _viewModel.IsWaitingForAddressLogin = value.WaitingForAddressLogin;
+                if (!string.IsNullOrWhiteSpace(value.Message))
+                {
+                    _viewModel.StatusText = value.Message;
+                }
+            });
+            var result = await _productSetupWorkflow.RunAsync(
+                link!.Uri,
+                progress,
+                addressSkip.Token,
+                CancellationToken.None);
             if (!result.Ok)
             {
                 _viewModel.StatusText = result.Error!.Message;
@@ -138,6 +155,18 @@ public partial class MainWindow : Window
         {
             _viewModel.StatusText = $"读取商品失败：{exception.Message}";
         }
+        finally
+        {
+            _viewModel.IsWaitingForAddressLogin = false;
+            _addressLoginSkipCancellation?.Dispose();
+            _addressLoginSkipCancellation = null;
+        }
+    }
+
+    private void SkipAddressRead_Click(object sender, RoutedEventArgs e)
+    {
+        _addressLoginSkipCancellation?.Cancel();
+        _viewModel.StatusText = "已跳过默认地址读取，正在返回商品页。";
     }
 
     private async void SaveTask_Click(object sender, RoutedEventArgs e)
@@ -344,6 +373,7 @@ public partial class MainWindow : Window
 
             _allowExit = true;
             _taskCancellation?.Cancel();
+            _addressLoginSkipCancellation?.Cancel();
             _viewModel.PriceResolutionRequested -= ViewModel_PriceResolutionRequested;
             _priceCoordinator.Dispose();
             _scheduledAtPicker.ValueChanged -= ScheduledAtPicker_ValueChanged;

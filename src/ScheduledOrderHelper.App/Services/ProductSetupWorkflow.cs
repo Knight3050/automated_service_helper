@@ -7,20 +7,39 @@ public sealed record ProductSetupResult(
     string? DefaultAddress,
     string? AddressWarning);
 
+public sealed record ProductSetupProgress(bool WaitingForAddressLogin, string Message);
+
 public sealed class ProductSetupWorkflow
 {
     public static Uri DefaultAddressUri { get; } = new(
         "https://member1.taobao.com/member/fresh/deliver_address.htm");
 
     private readonly IBrowserSession _browser;
+    private readonly int _addressLoginMaxAttempts;
+    private readonly Func<TimeSpan, CancellationToken, Task> _delay;
 
-    public ProductSetupWorkflow(IBrowserSession browser)
+    public ProductSetupWorkflow(
+        IBrowserSession browser,
+        int addressLoginMaxAttempts = 180,
+        Func<TimeSpan, CancellationToken, Task>? delay = null)
     {
         _browser = browser;
+        _addressLoginMaxAttempts = addressLoginMaxAttempts;
+        _delay = delay ?? Task.Delay;
     }
+
+    public Task<PageResult<ProductSetupResult>> RunAsync(
+        Uri productUri,
+        CancellationToken cancellationToken) => RunAsync(
+            productUri,
+            progress: null,
+            addressLoginSkipToken: CancellationToken.None,
+            cancellationToken);
 
     public async Task<PageResult<ProductSetupResult>> RunAsync(
         Uri productUri,
+        IProgress<ProductSetupProgress>? progress,
+        CancellationToken addressLoginSkipToken,
         CancellationToken cancellationToken)
     {
         ProductPageState product;
@@ -49,7 +68,15 @@ public sealed class ProductSetupWorkflow
         try
         {
             await _browser.NavigateAsync(DefaultAddressUri, cancellationToken);
-            var addressResult = await _browser.ReadDefaultAddressAsync(cancellationToken);
+            var addressResult = await AddressLoginWaitPolicy.ExecuteAsync(
+                _browser.ReadDefaultAddressAsync,
+                _addressLoginMaxAttempts,
+                _delay,
+                () => progress?.Report(new ProductSetupProgress(
+                    WaitingForAddressLogin: true,
+                    "请在右侧完成地址页登录（最多等待 3 分钟）。")),
+                addressLoginSkipToken,
+                cancellationToken);
             if (addressResult.Ok)
             {
                 defaultAddress = addressResult.Data!.Summary.Trim();
@@ -65,6 +92,9 @@ public sealed class ProductSetupWorkflow
         }
         finally
         {
+            progress?.Report(new ProductSetupProgress(
+                WaitingForAddressLogin: false,
+                string.Empty));
             try
             {
                 await _browser.NavigateAsync(productUri, cancellationToken);

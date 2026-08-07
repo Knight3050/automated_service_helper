@@ -28,6 +28,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     private string _priceResolutionError = string.Empty;
     private bool _combinationPriceFallback;
     private bool _hasActiveTask;
+    private bool _isWaitingForAddressLogin;
     private string _statusText = "请先在右侧登录淘宝，然后输入商品链接。";
 
     public MainWindowViewModel(IClock clock, TimeZoneInfo? timeZone = null)
@@ -212,6 +213,12 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     {
         get => _hasActiveTask;
         set => SetField(ref _hasActiveTask, value);
+    }
+
+    public bool IsWaitingForAddressLogin
+    {
+        get => _isWaitingForAddressLogin;
+        set => SetField(ref _isWaitingForAddressLogin, value);
     }
 
     public string StatusText

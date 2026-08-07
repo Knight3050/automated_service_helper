@@ -70,6 +70,71 @@ public sealed class ProductSetupWorkflowTests
         Assert.Contains("返回商品页失败", result.Data.AddressWarning);
     }
 
+    [Fact]
+    public async Task RunAsync_AddressLoginThenSuccessWaitsAndReturnsAddress()
+    {
+        var browser = new FakeBrowserSession([], []) { DefaultProductState = Product() };
+        browser.DefaultAddressResults.Enqueue(PageResult<DefaultAddressState>.Failure(
+            PageFailureKind.LoginRequired,
+            "请在右侧完成地址页登录。"));
+        browser.DefaultAddressResults.Enqueue(PageResult<DefaultAddressState>.Success(
+            new DefaultAddressState("张** / 138****0000 / 上海市***路")));
+        var progress = new CapturingProgress();
+        var workflow = new ProductSetupWorkflow(browser, 3, (_, _) => Task.CompletedTask);
+
+        var result = await workflow.RunAsync(
+            ProductUri,
+            progress,
+            CancellationToken.None,
+            CancellationToken.None);
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal("张** / 138****0000 / 上海市***路", result.Data!.DefaultAddress);
+        Assert.Contains(progress.Values, value => value.WaitingForAddressLogin);
+        Assert.False(progress.Values[^1].WaitingForAddressLogin);
+        Assert.Equal(ProductUri, browser.NavigationHistory[^1]);
+        Assert.Equal(0, browser.PurchaseCalls);
+        Assert.Equal(0, browser.SubmitCalls);
+    }
+
+    [Fact]
+    public async Task RunAsync_AddressLoginTimesOutReturnsManualFallback()
+    {
+        var browser = new FakeBrowserSession([], []) { DefaultProductState = Product() };
+        browser.DefaultAddressResult = PageResult<DefaultAddressState>.Failure(
+            PageFailureKind.LoginRequired,
+            "请在右侧完成地址页登录。");
+        var workflow = new ProductSetupWorkflow(browser, 3, (_, _) => Task.CompletedTask);
+
+        var result = await workflow.RunAsync(
+            ProductUri,
+            null,
+            CancellationToken.None,
+            CancellationToken.None);
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Null(result.Data!.DefaultAddress);
+        Assert.Contains("手动填写", result.Data.AddressWarning);
+        Assert.Equal(3, browser.AddressReadCalls);
+        Assert.Equal(ProductUri, browser.NavigationHistory[^1]);
+    }
+
+    [Fact]
+    public async Task RunAsync_AddressLoginSkipReturnsManualFallbackAndProductPage()
+    {
+        var browser = new FakeBrowserSession([], []) { DefaultProductState = Product() };
+        using var skip = new CancellationTokenSource();
+        skip.Cancel();
+        var workflow = new ProductSetupWorkflow(browser, 3, (_, _) => Task.CompletedTask);
+
+        var result = await workflow.RunAsync(ProductUri, null, skip.Token, CancellationToken.None);
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Contains("已跳过", result.Data!.AddressWarning);
+        Assert.Equal(0, browser.AddressReadCalls);
+        Assert.Equal(ProductUri, browser.NavigationHistory[^1]);
+    }
+
     private static ProductPageState Product() => new()
     {
         ProductId = "1046554919824",
@@ -77,4 +142,11 @@ public sealed class ProductSetupWorkflowTests
         Price = 299m,
         SkuOptions = [new SkuOption("sku-red", "红色", false, true)]
     };
+
+    private sealed class CapturingProgress : IProgress<ProductSetupProgress>
+    {
+        public List<ProductSetupProgress> Values { get; } = [];
+
+        public void Report(ProductSetupProgress value) => Values.Add(value);
+    }
 }

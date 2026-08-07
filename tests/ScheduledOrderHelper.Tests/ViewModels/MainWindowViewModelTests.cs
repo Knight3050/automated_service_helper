@@ -7,6 +7,20 @@ namespace ScheduledOrderHelper.Tests.ViewModels;
 public sealed class MainWindowViewModelTests
 {
     [Fact]
+    public void IsWaitingForAddressLogin_ChangesObservableUiState()
+    {
+        var viewModel = new MainWindowViewModel(
+            new FakeClock(new DateTimeOffset(2026, 8, 8, 1, 0, 0, TimeSpan.Zero)));
+        var changed = new List<string?>();
+        viewModel.PropertyChanged += (_, args) => changed.Add(args.PropertyName);
+
+        viewModel.IsWaitingForAddressLogin = true;
+
+        Assert.True(viewModel.IsWaitingForAddressLogin);
+        Assert.Contains(nameof(MainWindowViewModel.IsWaitingForAddressLogin), changed);
+    }
+
+    [Fact]
     public void ApplyProductThenChangeQuantity_RecalculatesReadOnlyMaximumAmount()
     {
         var clock = new FakeClock(new DateTimeOffset(2026, 8, 8, 1, 0, 0, TimeSpan.Zero));

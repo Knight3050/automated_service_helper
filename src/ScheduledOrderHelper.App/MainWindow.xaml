@@ -139,6 +139,19 @@
                              AutomationProperties.AutomationId="AddressSummaryInput"
                              ToolTip="请只填写页面显示的脱敏摘要，例如：上海市***路"
                              Text="{Binding AddressSummary, UpdateSourceTrigger=PropertyChanged}" />
+                    <Button Margin="0,6,0,0" Height="32" Content="跳过地址读取"
+                            Click="SkipAddressRead_Click">
+                        <Button.Style>
+                            <Style TargetType="Button">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsWaitingForAddressLogin}" Value="True">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
 
                     <Grid Margin="0,18,0,0">
                         <Grid.ColumnDefinitions>

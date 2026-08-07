@@ -88,8 +88,8 @@
                         </StackPanel>
                         <StackPanel Grid.Column="2">
                             <TextBlock Text="最高订单金额（元）" FontWeight="SemiBold" />
-                            <TextBox Margin="0,4,0,0" Height="32"
-                                     Text="{Binding MaximumAmountText, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBox Margin="0,4,0,0" Height="32" IsReadOnly="True"
+                                     Text="{Binding MaximumAmountText, Mode=OneWay}" />
                             <TextBlock Margin="0,3,0,0" FontSize="11" Foreground="#B42318"
                                        Text="{Binding MaximumAmountError}" TextWrapping="Wrap" />
                         </StackPanel>

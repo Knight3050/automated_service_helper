@@ -21,6 +21,10 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     private string _scheduledAtText = string.Empty;
     private string _maximumAmountText = string.Empty;
     private string _addressSummary = string.Empty;
+    private decimal? _baselineUnitPrice;
+    private decimal? _currentUnitPrice;
+    private ProductPriceSource _priceSource = ProductPriceSource.DisplayedPriceFallback;
+    private long _priceResolutionVersion;
     private bool _hasActiveTask;
     private string _statusText = "请先在右侧登录淘宝，然后输入商品链接。";
 
@@ -31,6 +35,8 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
+
+    public event EventHandler<ProductPriceResolutionRequest>? PriceResolutionRequested;
 
     public ObservableCollection<SkuOption> SkuOptions { get; } = [];
 
@@ -82,6 +88,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             SetField(ref _quantityText, value);
             OnPropertyChanged(nameof(Quantity));
             OnPropertyChanged(nameof(QuantityError));
+            RecalculateMaximumAmount();
         }
     }
 
@@ -95,21 +102,26 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         }
     }
 
-    public decimal MaximumAmount
-    {
-        get => TryParseMaximumAmount(out var value) ? value : 0;
-        set => MaximumAmountText = value.ToString("0.##", CultureInfo.InvariantCulture);
-    }
+    public decimal MaximumAmount => TryParseMaximumAmount(out var value) ? value : 0;
 
-    public string MaximumAmountText
+    public string MaximumAmountText => _maximumAmountText;
+
+    public ProductPriceSource PriceSource => _priceSource;
+
+    public long BeginPriceResolution() => ++_priceResolutionVersion;
+
+    public bool TryApplyResolvedPrice(long version, decimal unitPrice, ProductPriceSource source)
     {
-        get => _maximumAmountText;
-        set
+        if (version != _priceResolutionVersion || unitPrice <= 0m)
         {
-            SetField(ref _maximumAmountText, value);
-            OnPropertyChanged(nameof(MaximumAmount));
-            OnPropertyChanged(nameof(MaximumAmountError));
+            return false;
         }
+
+        _currentUnitPrice = unitPrice;
+        _priceSource = source;
+        OnPropertyChanged(nameof(PriceSource));
+        RecalculateMaximumAmount();
+        return true;
     }
 
     public string QuantityError => TryParseQuantity(out _) ? string.Empty : "请输入大于 0 的整数。";
@@ -173,7 +185,11 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(CanSave));
         if (product.Price is > 0)
         {
-            MaximumAmount = product.Price.Value;
+            _baselineUnitPrice = product.Price.Value;
+            _currentUnitPrice = product.Price.Value;
+            _priceSource = ProductPriceSource.DisplayedPriceFallback;
+            OnPropertyChanged(nameof(PriceSource));
+            RecalculateMaximumAmount();
         }
 
         if (product.ParsedSaleTime is not null)
@@ -231,6 +247,33 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     {
         OnPropertyChanged(nameof(SelectedPropertyPath));
         OnPropertyChanged(nameof(CanSave));
+        var version = BeginPriceResolution();
+        if (!HasCompleteProductSelection())
+        {
+            _currentUnitPrice = null;
+            RecalculateMaximumAmount();
+            return;
+        }
+
+        var hasDisabledOption = PropertyGroups.Any(group => group.SelectedOption?.Disabled == true);
+        if (hasDisabledOption)
+        {
+            _currentUnitPrice = _baselineUnitPrice;
+            _priceSource = ProductPriceSource.DisplayedPriceFallback;
+            OnPropertyChanged(nameof(PriceSource));
+            RecalculateMaximumAmount();
+            return;
+        }
+
+        _currentUnitPrice = null;
+        RecalculateMaximumAmount();
+        PriceResolutionRequested?.Invoke(
+            this,
+            new ProductPriceResolutionRequest(
+                version,
+                ProductId,
+                SelectedPropertyPath.ToArray(),
+                HasDisabledOption: false));
     }
 
     private bool TryParseScheduledAt(out DateTimeOffset value)
@@ -263,6 +306,33 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         (decimal.TryParse(MaximumAmountText.Trim(), NumberStyles.Number, CultureInfo.CurrentCulture, out value) ||
          decimal.TryParse(MaximumAmountText.Trim(), NumberStyles.Number, CultureInfo.InvariantCulture, out value)) &&
         value > 0;
+
+    private void RecalculateMaximumAmount()
+    {
+        if (_currentUnitPrice is not { } unitPrice ||
+            !TryParseQuantity(out var quantity) ||
+            !OrderAmountCalculation.TryCreate(unitPrice, quantity, out var amount))
+        {
+            SetMaximumAmountText(string.Empty);
+            return;
+        }
+
+        SetMaximumAmountText(amount.ToString("0.##", CultureInfo.InvariantCulture));
+    }
+
+    private void SetMaximumAmountText(string value)
+    {
+        if (_maximumAmountText == value)
+        {
+            return;
+        }
+
+        _maximumAmountText = value;
+        OnPropertyChanged(nameof(MaximumAmountText));
+        OnPropertyChanged(nameof(MaximumAmount));
+        OnPropertyChanged(nameof(MaximumAmountError));
+        OnPropertyChanged(nameof(CanSave));
+    }
 
     private void SetField<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)
     {

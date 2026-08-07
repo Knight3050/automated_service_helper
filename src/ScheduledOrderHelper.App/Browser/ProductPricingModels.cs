@@ -1,0 +1,13 @@
+namespace ScheduledOrderHelper.App.Browser;
+
+public enum ProductPriceSource
+{
+    ExactCombination,
+    DisplayedPriceFallback
+}
+
+public sealed record ProductPriceResolutionRequest(
+    long Version,
+    string ProductId,
+    IReadOnlyList<ProductPropertySelection> PropertySelections,
+    bool HasDisabledOption);

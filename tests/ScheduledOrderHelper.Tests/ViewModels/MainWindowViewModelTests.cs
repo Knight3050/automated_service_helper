@@ -7,6 +7,125 @@ namespace ScheduledOrderHelper.Tests.ViewModels;
 public sealed class MainWindowViewModelTests
 {
     [Fact]
+    public void ApplyProductThenChangeQuantity_RecalculatesReadOnlyMaximumAmount()
+    {
+        var clock = new FakeClock(new DateTimeOffset(2026, 8, 8, 1, 0, 0, TimeSpan.Zero));
+        var viewModel = new MainWindowViewModel(clock, TimeZoneInfo.FindSystemTimeZoneById("China Standard Time"));
+
+        viewModel.ApplyProduct(new ProductPageState
+        {
+            ProductId = "1046554919824",
+            Title = "测试商品",
+            Price = 299m,
+            SkuOptions = [new SkuOption("sku-red", "红色", false, true)]
+        });
+        viewModel.Quantity = 2;
+
+        Assert.Equal(598m, viewModel.MaximumAmount);
+        Assert.Equal("598", viewModel.MaximumAmountText);
+        Assert.Equal(ProductPriceSource.DisplayedPriceFallback, viewModel.PriceSource);
+    }
+
+    [Fact]
+    public void TryApplyResolvedPrice_StaleSelectionVersion_DoesNotOverwriteCurrentAmount()
+    {
+        var clock = new FakeClock(new DateTimeOffset(2026, 8, 8, 1, 0, 0, TimeSpan.Zero));
+        var viewModel = new MainWindowViewModel(clock, TimeZoneInfo.FindSystemTimeZoneById("China Standard Time"));
+        viewModel.ApplyProduct(new ProductPageState
+        {
+            ProductId = "1046554919824",
+            Title = "测试商品",
+            Price = 199m,
+            SkuOptions = [new SkuOption("sku-red", "红色", false, true)]
+        });
+        var staleVersion = viewModel.BeginPriceResolution();
+        var currentVersion = viewModel.BeginPriceResolution();
+
+        Assert.False(viewModel.TryApplyResolvedPrice(
+            staleVersion,
+            299m,
+            ProductPriceSource.ExactCombination));
+        Assert.True(viewModel.TryApplyResolvedPrice(
+            currentVersion,
+            399m,
+            ProductPriceSource.ExactCombination));
+        Assert.Equal(399m, viewModel.MaximumAmount);
+    }
+
+    [Fact]
+    public void CompleteEnabledPropertyPath_RaisesImmutablePriceResolutionRequest()
+    {
+        var clock = new FakeClock(new DateTimeOffset(2026, 8, 8, 1, 0, 0, TimeSpan.Zero));
+        var viewModel = new MainWindowViewModel(clock, TimeZoneInfo.FindSystemTimeZoneById("China Standard Time"));
+        viewModel.ApplyProduct(new ProductPageState
+        {
+            ProductId = "1046554919824",
+            Title = "测试商品",
+            Price = 299m,
+            PropertyGroups =
+            [
+                new ProductPropertyGroup("color", "颜色分类",
+                [
+                    new ProductPropertyOption("vlog", "Vlog套装", false, false)
+                ]),
+                new ProductPropertyGroup("plan", "套餐",
+                [
+                    new ProductPropertyOption("care-2", "随心换2年版", false, false)
+                ])
+            ]
+        });
+        ProductPriceResolutionRequest? request = null;
+        viewModel.PriceResolutionRequested += (_, value) => request = value;
+
+        viewModel.PropertyGroups[0].SelectedOption = viewModel.PropertyGroups[0].Options[0];
+        viewModel.PropertyGroups[1].SelectedOption = viewModel.PropertyGroups[1].Options[0];
+
+        Assert.NotNull(request);
+        Assert.Equal("1046554919824", request.ProductId);
+        Assert.False(request.HasDisabledOption);
+        Assert.Equal(
+        [
+            new ProductPropertySelection("color", "颜色分类", "vlog", "Vlog套装"),
+            new ProductPropertySelection("plan", "套餐", "care-2", "随心换2年版")
+        ], request.PropertySelections);
+        Assert.Equal(string.Empty, viewModel.MaximumAmountText);
+    }
+
+    [Fact]
+    public void CompletePathContainingDisabledOption_UsesDisplayedPriceWithoutResolutionRequest()
+    {
+        var clock = new FakeClock(new DateTimeOffset(2026, 8, 8, 1, 0, 0, TimeSpan.Zero));
+        var viewModel = new MainWindowViewModel(clock, TimeZoneInfo.FindSystemTimeZoneById("China Standard Time"));
+        viewModel.ApplyProduct(new ProductPageState
+        {
+            ProductId = "1046554919824",
+            Title = "测试商品",
+            Price = 299m,
+            PropertyGroups =
+            [
+                new ProductPropertyGroup("color", "颜色分类",
+                [
+                    new ProductPropertyOption("pearl", "珠光白（敬请期待）", true, false)
+                ]),
+                new ProductPropertyGroup("plan", "套餐",
+                [
+                    new ProductPropertyOption("care-2", "随心换2年版", false, false)
+                ])
+            ]
+        });
+        var requestCount = 0;
+        viewModel.PriceResolutionRequested += (_, _) => requestCount++;
+
+        viewModel.PropertyGroups[0].SelectedOption = viewModel.PropertyGroups[0].Options[0];
+        viewModel.PropertyGroups[1].SelectedOption = viewModel.PropertyGroups[1].Options[0];
+        viewModel.Quantity = 2;
+
+        Assert.Equal(0, requestCount);
+        Assert.Equal(ProductPriceSource.DisplayedPriceFallback, viewModel.PriceSource);
+        Assert.Equal(598m, viewModel.MaximumAmount);
+    }
+
+    [Fact]
     public void DynamicPropertyGroups_MissingAnySelectionCannotSave()
     {
         var clock = new FakeClock(new DateTimeOffset(2026, 8, 8, 1, 0, 0, TimeSpan.Zero));
@@ -14,13 +133,13 @@ public sealed class MainWindowViewModelTests
         {
             ProductUrl = "https://detail.tmall.com/item.htm?id=1046554919824",
             ScheduledAtText = "2026-08-08 10:00",
-            MaximumAmount = 399m,
             AddressSummary = "上海市 **路"
         };
         viewModel.ApplyProduct(new ProductPageState
         {
             ProductId = "1046554919824",
             Title = "测试多属性商品",
+            Price = 399m,
             PropertyGroups =
             [
                 new ProductPropertyGroup("color", "颜色分类",
@@ -47,14 +166,13 @@ public sealed class MainWindowViewModelTests
         {
             ProductUrl = "https://detail.tmall.com/item.htm?id=1046554919824",
             ScheduledAtText = "2026-08-08 10:00",
-            MaximumAmount = 399m,
             AddressSummary = "上海市***路"
         };
         viewModel.ApplyProduct(new ProductPageState
         {
             ProductId = "1046554919824",
             Title = "测试多属性商品",
-            Price = null,
+            Price = 399m,
             SoldOut = false,
             PropertyGroups =
             [
@@ -97,11 +215,16 @@ public sealed class MainWindowViewModelTests
 
         Assert.False(viewModel.CanSave);
         viewModel.ProductUrl = "https://detail.tmall.com/item.htm?id=1046554919824";
-        viewModel.SelectedSku = new SkuOption("sku-red", "红色", Disabled: false, Selected: true);
         viewModel.Quantity = 1;
         viewModel.ScheduledAtText = "2026-08-08 10:00";
-        viewModel.MaximumAmount = 299m;
         viewModel.AddressSummary = "上海市***路";
+        viewModel.ApplyProduct(new ProductPageState
+        {
+            ProductId = "1046554919824",
+            Title = "测试商品",
+            Price = 299m,
+            SkuOptions = [new SkuOption("sku-red", "红色", Disabled: false, Selected: true)]
+        });
 
         Assert.True(viewModel.CanSave);
     }
@@ -113,13 +236,18 @@ public sealed class MainWindowViewModelTests
         var viewModel = new MainWindowViewModel(clock, TimeZoneInfo.FindSystemTimeZoneById("China Standard Time"))
         {
             ProductUrl = "https://detail.tmall.com/item.htm?id=1046554919824",
-            SelectedSku = new SkuOption("sku-red", "红色", Disabled: false, Selected: true),
             Quantity = 1,
             ScheduledAtText = "2026-08-08 10:00",
-            MaximumAmount = 299m,
             AddressSummary = "上海市***路",
             HasActiveTask = true
         };
+        viewModel.ApplyProduct(new ProductPageState
+        {
+            ProductId = "1046554919824",
+            Title = "测试商品",
+            Price = 299m,
+            SkuOptions = [new SkuOption("sku-red", "红色", Disabled: false, Selected: true)]
+        });
 
         Assert.False(viewModel.CanSave);
     }
@@ -132,12 +260,17 @@ public sealed class MainWindowViewModelTests
         {
             ProductUrl = "https://detail.tmall.com/item.htm?id=1046554919824",
             ProductId = "1046554919824",
-            SelectedSku = new SkuOption("sku-red", "红色", Disabled: false, Selected: true),
             Quantity = 1,
             ScheduledAtText = "2026-08-08 10:00",
-            MaximumAmount = 299m,
             AddressSummary = "上海市***路"
         };
+        viewModel.ApplyProduct(new ProductPageState
+        {
+            ProductId = "1046554919824",
+            Title = "测试商品",
+            Price = 299m,
+            SkuOptions = [new SkuOption("sku-red", "红色", Disabled: false, Selected: true)]
+        });
 
         var task = viewModel.BuildTask();
 
@@ -152,12 +285,17 @@ public sealed class MainWindowViewModelTests
         var viewModel = new MainWindowViewModel(clock, TimeZoneInfo.FindSystemTimeZoneById("China Standard Time"))
         {
             ProductUrl = "https://detail.tmall.com/item.htm?id=1046554919824",
-            SelectedSku = new SkuOption("sku-red", "红色", Disabled: false, Selected: true),
             Quantity = 1,
             ScheduledAtText = "2026-08-08 10:00",
-            MaximumAmount = 299m,
             AddressSummary = "上海市***路"
         };
+        viewModel.ApplyProduct(new ProductPageState
+        {
+            ProductId = "1046554919824",
+            Title = "测试商品",
+            Price = 299m,
+            SkuOptions = [new SkuOption("sku-red", "红色", Disabled: false, Selected: true)]
+        });
         Assert.True(viewModel.CanSave);
 
         viewModel.QuantityText = "abc";

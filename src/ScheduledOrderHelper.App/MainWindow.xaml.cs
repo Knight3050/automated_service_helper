@@ -8,7 +8,6 @@ using ScheduledOrderHelper.App.Services;
 using ScheduledOrderHelper.App.Storage;
 using ScheduledOrderHelper.App.ViewModels;
 using ScheduledOrderHelper.App.Views;
-using Forms = System.Windows.Forms;
 
 namespace ScheduledOrderHelper.App;
 
@@ -24,7 +23,7 @@ public partial class MainWindow : Window
     private readonly OrderTaskCoordinator _coordinator;
     private readonly TrayIconService _trayIcon;
     private readonly PowerModeMonitor _powerModeMonitor;
-    private readonly Forms.DateTimePicker _scheduledAtPicker;
+    private readonly MahApps.Metro.Controls.DateTimePicker _scheduledAtPicker;
     private OrderTask? _activeTask;
     private CancellationTokenSource? _taskCancellation;
     private CancellationTokenSource? _addressLoginSkipCancellation;
@@ -38,9 +37,9 @@ public partial class MainWindow : Window
         _repository = new JsonTaskRepository(paths.TaskStoreFile);
         _viewModel = new MainWindowViewModel(_clock);
         _scheduledAtPicker = ScheduledDateTimePickerFactory.Create();
-        _scheduledAtPicker.Value = _viewModel.ScheduledLocalTime;
-        _scheduledAtPicker.ValueChanged += ScheduledAtPicker_ValueChanged;
-        ScheduledAtHost.Child = _scheduledAtPicker;
+        _scheduledAtPicker.SelectedDateTime = _viewModel.ScheduledLocalTime;
+        _scheduledAtPicker.SelectedDateTimeChanged += ScheduledAtPicker_SelectedDateTimeChanged;
+        ScheduledAtHost.Content = _scheduledAtPicker;
         _browser = new WebView2BrowserSession(BrowserView, paths.WebView2DataDirectory);
         _priceCoordinator = new ProductPriceCoordinator(_browser, _viewModel);
         _productSetupWorkflow = new ProductSetupWorkflow(_browser);
@@ -376,7 +375,7 @@ public partial class MainWindow : Window
             _addressLoginSkipCancellation?.Cancel();
             _viewModel.PriceResolutionRequested -= ViewModel_PriceResolutionRequested;
             _priceCoordinator.Dispose();
-            _scheduledAtPicker.ValueChanged -= ScheduledAtPicker_ValueChanged;
+            _scheduledAtPicker.SelectedDateTimeChanged -= ScheduledAtPicker_SelectedDateTimeChanged;
             _powerModeMonitor.Dispose();
             _trayIcon.Dispose();
             System.Windows.Application.Current.Shutdown();
@@ -395,14 +394,18 @@ public partial class MainWindow : Window
         await _priceCoordinator.ResolveAsync(request, CancellationToken.None);
     }
 
-    private void ScheduledAtPicker_ValueChanged(object? sender, EventArgs e) =>
-        _viewModel.ScheduledLocalTime = _scheduledAtPicker.Value;
+    private void ScheduledAtPicker_SelectedDateTimeChanged(
+        object? sender,
+        RoutedPropertyChangedEventArgs<DateTime?> e)
+    {
+        if (_scheduledAtPicker.SelectedDateTime is { } selected)
+        {
+            _viewModel.ScheduledLocalTime = selected;
+        }
+    }
 
     private void SetScheduledAtPickerValue(DateTime value)
     {
-        if (value >= _scheduledAtPicker.MinDate && value <= _scheduledAtPicker.MaxDate)
-        {
-            _scheduledAtPicker.Value = value;
-        }
+        _scheduledAtPicker.SelectedDateTime = value;
     }
 }

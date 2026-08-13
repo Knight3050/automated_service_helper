@@ -48,6 +48,24 @@ public sealed class AddressPageScriptTests
         Assert.Equal(0, root.GetProperty("clicks").GetInt32());
     }
 
+    [Fact]
+    public async Task NextTableAddressList_ReturnsFirstRowColumnsWithoutActionsOrPostalCode()
+    {
+        var output = await RunAsync("address-next-table.html");
+        using var document = JsonDocument.Parse(output);
+        var root = document.RootElement;
+        var result = PageScriptRunner.Deserialize<DefaultAddressState>(root.GetProperty("result").GetRawText());
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal(
+            "测试用户甲 / 138****0000 / 测试省 测试市 测试区 测试街道 / 测试路 8 号",
+            result.Data!.Summary);
+        Assert.DoesNotContain("默认", result.Data.Summary);
+        Assert.DoesNotContain("000000", result.Data.Summary);
+        Assert.DoesNotContain("修改", result.Data.Summary);
+        Assert.Equal(0, root.GetProperty("clicks").GetInt32());
+    }
+
     [Theory]
     [InlineData("https://login.taobao.com/havanaone/login/login.htm")]
     [InlineData("https://passport.taobao.com/havanaone/login/continue.htm")]

@@ -25,6 +25,13 @@
       .filter(Boolean))];
     return values.length === 1 ? values[0] : "";
   };
+  const tableColumnText = (row, columnIndex, excludedSelector = "") => {
+    const cells = [...row.querySelectorAll(`[data-next-table-col="${columnIndex}"]`)].filter(isVisible);
+    if (cells.length !== 1) return "";
+    const copy = cells[0].cloneNode(true);
+    if (excludedSelector) copy.querySelectorAll(excludedSelector).forEach(element => element.remove());
+    return normalizeText(copy.textContent);
+  };
   const isDefaultCard = card => {
     if (card.getAttribute("data-default-address") === "true" ||
         card.getAttribute("data-default") === "true" ||
@@ -88,12 +95,20 @@
 
     const card = cards[0];
     const explicitSummary = normalizeText(card.getAttribute("data-address-summary"));
-    const fields = [
+    const tableFields = card.matches("tr")
+      ? [
+          tableColumnText(card, 0),
+          tableColumnText(card, 1),
+          tableColumnText(card, 2),
+          tableColumnText(card, 3, ".address-tag-label")
+        ]
+      : [];
+    const fields = (tableFields.length > 0 ? tableFields : [
       firstUniqueText(card, "[data-recipient], [class*='Recipient'], [class*='recipient'], [class*='Consignee'], [class*='consignee']"),
       firstUniqueText(card, "[data-phone], [class*='Phone'], [class*='phone'], [class*='Mobile'], [class*='mobile']"),
       firstUniqueText(card, "[data-region], [class*='Region'], [class*='region'], [class*='Area'], [class*='area']"),
       firstUniqueText(card, "[data-address-detail], [class*='AddressDetail'], [class*='addressDetail'], [class*='detail']")
-    ].filter(Boolean);
+    ]).filter(Boolean);
     const summary = explicitSummary || fields.join(" / ");
     if (!summary || (!explicitSummary && fields.length < 3)) {
       return {

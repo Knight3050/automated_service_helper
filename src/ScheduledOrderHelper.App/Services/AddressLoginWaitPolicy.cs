@@ -62,5 +62,5 @@ internal static class AddressLoginWaitPolicy
     private static PageResult<DefaultAddressState> Skipped() =>
         PageResult<DefaultAddressState>.Failure(
             PageFailureKind.LoginRequired,
-            "已跳过默认地址读取。");
+            "已跳过第一条地址读取。");
 }

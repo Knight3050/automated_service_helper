@@ -74,24 +74,26 @@ public sealed class WebView2BrowserSession : IBrowserSession
             await OnUiThreadAsync(async () =>
             {
                 var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                ulong? expectedNavigationId = null;
+                ulong? currentNavigationId = null;
                 void Started(object? sender, CoreWebView2NavigationStartingEventArgs args)
                 {
-                    expectedNavigationId ??= args.NavigationId;
+                    currentNavigationId = args.NavigationId;
                 }
 
                 void Completed(object? sender, CoreWebView2NavigationCompletedEventArgs args)
                 {
-                    if (expectedNavigationId is null || args.NavigationId != expectedNavigationId)
+                    if (currentNavigationId is null || args.NavigationId != currentNavigationId)
                     {
                         return;
                     }
 
-                    _webView.CoreWebView2.NavigationStarting -= Started;
-                    _webView.CoreWebView2.NavigationCompleted -= Completed;
                     if (args.IsSuccess)
                     {
                         completion.TrySetResult();
+                    }
+                    else if (NavigationCompletionPolicy.ShouldWaitForFollowUp(args.WebErrorStatus))
+                    {
+                        currentNavigationId = null;
                     }
                     else
                     {

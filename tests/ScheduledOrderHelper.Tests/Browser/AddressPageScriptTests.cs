@@ -8,9 +8,22 @@ namespace ScheduledOrderHelper.Tests.Browser;
 public sealed class AddressPageScriptTests
 {
     [Fact]
-    public async Task UniqueVisibleDefaultAddress_ReturnsMaskedSummaryWithoutClicking()
+    public async Task AddressList_ReturnsFirstCompleteVisibleAddressWithoutClicking()
     {
         var output = await RunAsync("address-default.html");
+        using var document = JsonDocument.Parse(output);
+        var root = document.RootElement;
+        var result = PageScriptRunner.Deserialize<DefaultAddressState>(root.GetProperty("result").GetRawText());
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal("李** / 139****1111 / 北京市朝阳区 / ***路 1 号", result.Data!.Summary);
+        Assert.Equal(0, root.GetProperty("clicks").GetInt32());
+    }
+
+    [Fact]
+    public async Task MultipleDefaultMarkers_ReturnsFirstAddressWithoutClicking()
+    {
+        var output = await RunAsync("address-duplicate-default.html");
         using var document = JsonDocument.Parse(output);
         var root = document.RootElement;
         var result = PageScriptRunner.Deserialize<DefaultAddressState>(root.GetProperty("result").GetRawText());
@@ -20,20 +33,18 @@ public sealed class AddressPageScriptTests
         Assert.Equal(0, root.GetProperty("clicks").GetInt32());
     }
 
-    [Theory]
-    [InlineData("address-none.html")]
-    [InlineData("address-duplicate-default.html")]
-    public async Task MissingOrDuplicateDefaultAddress_ReturnsSanitizedAmbiguousFailure(string fixture)
+    [Fact]
+    public async Task IncompleteFirstAddress_DoesNotFallThroughToSecondAddress()
     {
-        var output = await RunAsync(fixture);
+        var output = await RunAsync("address-first-incomplete.html");
         using var document = JsonDocument.Parse(output);
         var root = document.RootElement;
         var result = PageScriptRunner.Deserialize<DefaultAddressState>(root.GetProperty("result").GetRawText());
 
         Assert.False(result.Ok);
         Assert.Equal(PageFailureKind.Ambiguous, result.Error!.Kind);
-        Assert.DoesNotContain("张**", result.Error.Message);
-        Assert.DoesNotContain("138****0000", result.Error.Message);
+        Assert.Contains("第一条", result.Error.Message);
+        Assert.DoesNotContain("第二位用户", result.Error.Message);
         Assert.Equal(0, root.GetProperty("clicks").GetInt32());
     }
 

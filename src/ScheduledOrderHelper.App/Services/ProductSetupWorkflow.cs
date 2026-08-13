@@ -12,7 +12,7 @@ public sealed record ProductSetupProgress(bool WaitingForAddressLogin, string Me
 public sealed class ProductSetupWorkflow
 {
     public static Uri DefaultAddressUri { get; } = new(
-        "https://member1.taobao.com/member/fresh/deliver_address.htm");
+        "https://i.taobao.com/my_itaobao/receiver-address-pc");
 
     private readonly IBrowserSession _browser;
     private readonly int _addressLoginMaxAttempts;
@@ -88,7 +88,7 @@ public sealed class ProductSetupWorkflow
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
-            warning = $"默认地址读取失败（{exception.Message}），请手动填写收货地址摘要。";
+            warning = $"第一条地址读取失败（{exception.Message}），请手动填写收货地址摘要。";
         }
         finally
         {

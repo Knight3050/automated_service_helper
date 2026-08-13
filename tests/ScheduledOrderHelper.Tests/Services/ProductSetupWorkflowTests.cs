@@ -10,6 +10,14 @@ public sealed class ProductSetupWorkflowTests
         "https://detail.tmall.com/item.htm?id=1046554919824");
 
     [Fact]
+    public void DefaultAddressUri_UsesReceiverAddressPcPage()
+    {
+        Assert.Equal(
+            "https://i.taobao.com/my_itaobao/receiver-address-pc",
+            ProductSetupWorkflow.DefaultAddressUri.AbsoluteUri);
+    }
+
+    [Fact]
     public async Task RunAsync_ReadsProductThenDefaultAddressAndReturnsToStableProductPage()
     {
         var browser = new FakeBrowserSession([], [])

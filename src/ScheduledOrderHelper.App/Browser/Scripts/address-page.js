@@ -78,16 +78,15 @@
     const cards = [...new Set([...document.querySelectorAll(
       "[data-address-card], [data-address-item], [class*='AddressItem'], [class*='addressItem'], [class*='address-item'], tr")])]
       .filter(isVisible);
-    const defaults = cards.filter(isDefaultCard);
-    if (defaults.length !== 1) {
+    if (cards.length === 0) {
       return {
         ok: false,
         data: null,
-        error: { kind: "ambiguous", message: `无法唯一确认登录账号的默认收货地址（${diagnostics()}）。` }
+        error: { kind: "ambiguous", message: `未找到可见的收货地址数据（${diagnostics()}）。` }
       };
     }
 
-    const card = defaults[0];
+    const card = cards[0];
     const explicitSummary = normalizeText(card.getAttribute("data-address-summary"));
     const fields = [
       firstUniqueText(card, "[data-recipient], [class*='Recipient'], [class*='recipient'], [class*='Consignee'], [class*='consignee']"),
@@ -100,7 +99,7 @@
       return {
         ok: false,
         data: null,
-        error: { kind: "ambiguous", message: `默认收货地址摘要缺失或无法唯一确认（${diagnostics()}）。` }
+        error: { kind: "ambiguous", message: `第一条收货地址数据不完整（${diagnostics()}）。` }
       };
     }
 

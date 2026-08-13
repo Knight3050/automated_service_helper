@@ -102,7 +102,7 @@ public partial class MainWindow : Window
     {
         if (_activeTask is not null)
         {
-            _viewModel.StatusText = "已有活动任务，不能重新读取商品或默认地址。";
+            _viewModel.StatusText = "已有活动任务，不能重新读取商品或第一条地址。";
             return;
         }
 
@@ -115,7 +115,7 @@ public partial class MainWindow : Window
         try
         {
             _priceCoordinator.Cancel();
-            _viewModel.StatusText = "正在读取商品和登录账号的默认地址…";
+            _viewModel.StatusText = "正在读取商品和地址列表第一条数据…";
             _addressLoginSkipCancellation?.Cancel();
             _addressLoginSkipCancellation?.Dispose();
             var addressSkip = new CancellationTokenSource();
@@ -165,7 +165,7 @@ public partial class MainWindow : Window
     private void SkipAddressRead_Click(object sender, RoutedEventArgs e)
     {
         _addressLoginSkipCancellation?.Cancel();
-        _viewModel.StatusText = "已跳过默认地址读取，正在返回商品页。";
+        _viewModel.StatusText = "已跳过第一条地址读取，正在返回商品页。";
     }
 
     private async void SaveTask_Click(object sender, RoutedEventArgs e)

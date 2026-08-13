@@ -100,7 +100,7 @@ public partial class MainWindow : Window
 
     private async void ReadProduct_Click(object sender, RoutedEventArgs e)
     {
-        if (_activeTask is not null)
+        if (ActiveTaskPolicy.BlocksNewSetup(_activeTask))
         {
             _viewModel.StatusText = "已有活动任务，不能重新读取商品或第一条地址。";
             return;
@@ -170,7 +170,7 @@ public partial class MainWindow : Window
 
     private async void SaveTask_Click(object sender, RoutedEventArgs e)
     {
-        if (_viewModel.HasActiveTask)
+        if (ActiveTaskPolicy.BlocksNewSetup(_activeTask))
         {
             return;
         }
@@ -220,6 +220,7 @@ public partial class MainWindow : Window
             {
                 _viewModel.HasActiveTask = false;
                 _viewModel.StatusText = $"任务已结束：{result.Task.Status}。";
+                _activeTask = null;
                 return;
             }
 
@@ -276,6 +277,7 @@ public partial class MainWindow : Window
                 break;
             case RecoveryDecision.IgnoreTerminal:
                 _viewModel.HasActiveTask = false;
+                _activeTask = null;
                 break;
         }
 
@@ -289,8 +291,8 @@ public partial class MainWindow : Window
             var result = await _coordinator.RunAsync(task.Id, cancellationToken);
             await Dispatcher.InvokeAsync(() =>
             {
-                _activeTask = result;
-                _viewModel.HasActiveTask = !result.IsTerminal;
+                _activeTask = result.IsTerminal ? null : result;
+                _viewModel.HasActiveTask = ActiveTaskPolicy.BlocksNewSetup(_activeTask);
                 _viewModel.StatusText = $"任务状态：{result.Status}，尝试次数：{result.AttemptCount}。";
             });
         }
@@ -386,7 +388,7 @@ public partial class MainWindow : Window
         object? sender,
         ProductPriceResolutionRequest request)
     {
-        if (_activeTask is not null)
+        if (ActiveTaskPolicy.BlocksNewSetup(_activeTask))
         {
             return;
         }

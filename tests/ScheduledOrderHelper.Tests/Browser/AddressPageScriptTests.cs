@@ -49,7 +49,7 @@ public sealed class AddressPageScriptTests
     }
 
     [Fact]
-    public async Task NextTableAddressList_ReturnsFirstRowColumnsWithoutActionsOrPostalCode()
+    public async Task NextTableAddressList_SkipsHeaderAndReturnsFirstDataRowColumns()
     {
         var output = await RunAsync("address-next-table.html");
         using var document = JsonDocument.Parse(output);

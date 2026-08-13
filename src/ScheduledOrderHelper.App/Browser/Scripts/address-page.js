@@ -83,7 +83,7 @@
     }
 
     const cards = [...new Set([...document.querySelectorAll(
-      "[data-address-card], [data-address-item], [class*='AddressItem'], [class*='addressItem'], [class*='address-item'], tr")])]
+      "[data-address-card], [data-address-item], [class*='AddressItem'], [class*='addressItem'], [class*='address-item'], tbody tr.next-table-row, tbody tr[data-next-table-row]")])]
       .filter(isVisible);
     if (cards.length === 0) {
       return {

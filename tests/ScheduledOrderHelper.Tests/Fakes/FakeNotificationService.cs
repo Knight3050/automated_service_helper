@@ -11,6 +11,8 @@ internal sealed class FakeNotificationService : INotificationService
 
     public int FinalFailureCount { get; private set; }
 
+    public string? LastUserActionReason { get; private set; }
+
     public Task ShowSuccessAsync(OrderTask task, CancellationToken cancellationToken)
     {
         SuccessCount++;
@@ -20,6 +22,7 @@ internal sealed class FakeNotificationService : INotificationService
     public Task ShowUserActionAsync(OrderTask task, string reason, CancellationToken cancellationToken)
     {
         UserActionCount++;
+        LastUserActionReason = reason;
         return Task.CompletedTask;
     }
 

@@ -3,6 +3,9 @@
   delete window.__scheduledOrderInput;
 
   const normalizeText = value => (value || "").replace(/\s+/g, " ").trim();
+  const normalizePropertyLabel = value => normalizeText(value)
+    .replace(/切换大图模式/g, "")
+    .trim();
   const parseMoney = value => {
     const match = normalizeText(value).replace(/[,，]/g, "").match(/[¥￥]?\s*(\d+(?:\.\d{1,2})?)/);
     return match ? Number(match[1]) : null;
@@ -213,8 +216,8 @@
       const titleElements = [...group.querySelectorAll("[data-property-name], [data-name], dt, label, [class*='ItemLabel--'], [class*='Label'], [class*='label']")]
         .filter(isVisible);
       const titleValues = [...new Set(titleElements.map(element => normalizeText(element.textContent)).filter(Boolean))];
-      const name = normalizeText(group.dataset.propertyName || group.getAttribute("aria-label") || titleValues[0]);
-      const key = String(group.dataset.propertyGroup || group.dataset.propGroup || group.dataset.propertyId || name || `group-${index + 1}`);
+      const name = normalizePropertyLabel(group.dataset.propertyName || group.getAttribute("aria-label") || titleValues[0]);
+      const key = normalizePropertyLabel(String(group.dataset.propertyGroup || group.dataset.propGroup || group.dataset.propertyId || name || `group-${index + 1}`));
       return { key, name, options };
     }).filter(group => group.name && group.options.length > 0);
 
@@ -342,7 +345,7 @@
           return failPrice(snapshot.message || "商品属性组数量与价格请求不一致。");
         }
         const group = snapshot.groups[index];
-        if (group.key !== requested.groupKey || normalizeText(group.name) !== requested.groupName) {
+        if (normalizePropertyLabel(group.name) !== normalizePropertyLabel(requested.groupName)) {
           return failPrice("商品属性组顺序或标识与价格请求不一致。");
         }
         const matches = group.options.filter(option =>
@@ -361,8 +364,7 @@
           option.id === requested.optionId &&
           normalizeText(option.text) === requested.optionText &&
           option.selected);
-        if (verifiedGroup.key !== requested.groupKey ||
-            normalizeText(verifiedGroup.name) !== requested.groupName ||
+        if (normalizePropertyLabel(verifiedGroup.name) !== normalizePropertyLabel(requested.groupName) ||
             verifiedTargets.length !== 1) {
           return failPrice("选择属性后页面没有唯一选中价格请求选项。");
         }
@@ -431,7 +433,7 @@
             return failPath(snapshot.message || "商品属性组数量与已确认任务不一致。");
           }
           const group = snapshot.groups[index];
-          if (group.key !== requested.groupKey || normalizeText(group.name) !== requested.groupName) {
+          if (normalizePropertyLabel(group.name) !== normalizePropertyLabel(requested.groupName)) {
             return failPath("商品属性组顺序或标识与已确认任务不一致。");
           }
           const matches = group.options.filter(option =>
@@ -459,8 +461,7 @@
           const verifiedGroup = verified.groups[index];
           const verifiedTargets = verifiedGroup.options.filter(option =>
             option.id === requested.optionId && normalizeText(option.text) === requested.optionText && option.selected);
-          if (verifiedGroup.key !== requested.groupKey ||
-              normalizeText(verifiedGroup.name) !== requested.groupName ||
+          if (normalizePropertyLabel(verifiedGroup.name) !== normalizePropertyLabel(requested.groupName) ||
               verifiedTargets.length !== 1) {
             return failPath("点击属性后页面没有唯一选中已确认选项。");
           }

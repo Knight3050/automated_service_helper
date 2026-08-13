@@ -89,10 +89,10 @@ public static class ProductSelectionGuard
         {
             var group = groups[index];
             var selection = selections[index];
-            if (!string.Equals(group.Key, selection.GroupKey, StringComparison.Ordinal) ||
-                !string.Equals(Normalize(group.Name), Normalize(selection.GroupName), StringComparison.Ordinal))
+            if (!string.Equals(NormalizePropertyLabel(group.Name), NormalizePropertyLabel(selection.GroupName), StringComparison.Ordinal))
             {
-                return Result(ProductSelectionState.Mismatch, "商品属性组顺序或标识与已确认任务不一致。");
+                return Result(ProductSelectionState.Mismatch,
+                    $"第 {index + 1} 个商品属性组与任务不一致（页面：{NormalizePropertyLabel(group.Name)}；任务：{NormalizePropertyLabel(selection.GroupName)}）。");
             }
 
             var targets = group.Options.Where(option =>
@@ -148,4 +148,8 @@ public static class ProductSelectionGuard
 
     private static string Normalize(string value) => string.Join(' ',
         value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+
+    public static string NormalizePropertyLabel(string value) => Normalize(value)
+        .Replace("切换大图模式", string.Empty, StringComparison.Ordinal)
+        .Trim();
 }

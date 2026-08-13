@@ -9,6 +9,52 @@ namespace ScheduledOrderHelper.Tests.Scheduling;
 public sealed class OrderTaskCoordinatorTests
 {
     [Fact]
+    public async Task RunAsync_MissingStrictPrice_PersistsAndLogsSpecificRedactedReasonWithoutPurchase()
+    {
+        var now = new DateTimeOffset(2026, 8, 8, 2, 0, 0, TimeSpan.Zero);
+        var task = CreateDynamicTask(now);
+        var product = DynamicProduct(disabled: false);
+        product = new ProductPageState
+        {
+            ProductId = product.ProductId,
+            Title = product.Title,
+            Price = null,
+            PropertyGroups = product.PropertyGroups
+        };
+        var browser = new FakeBrowserSession([], [[]]) { DefaultProductState = product };
+        var notifications = new FakeNotificationService();
+        var diagnostics = new CapturingDiagnosticLogger();
+        var directory = Directory.CreateTempSubdirectory("coordinator-tests-");
+        try
+        {
+            var repository = new JsonTaskRepository(Path.Combine(directory.FullName, "tasks.json"));
+            await repository.SaveAsync(task, CancellationToken.None);
+            var coordinator = new OrderTaskCoordinator(
+                repository,
+                browser,
+                new FakeClock(now),
+                new RetryPolicy(new Random(7)),
+                notifications,
+                diagnostics);
+
+            var result = await coordinator.RunAsync(task.Id, CancellationToken.None);
+            var persisted = await repository.LoadAsync(task.Id, CancellationToken.None);
+
+            Assert.Equal(OrderTaskStatus.NeedsUserAction, result.Status);
+            Assert.Contains("价格", persisted!.FailureReason);
+            Assert.Contains("价格", notifications.LastUserActionReason);
+            Assert.Contains(diagnostics.Messages, message =>
+                message.Contains("NeedsUserAction", StringComparison.Ordinal) &&
+                message.Contains("价格", StringComparison.Ordinal));
+            Assert.Equal(0, browser.PurchaseCalls);
+            Assert.Equal(0, browser.SubmitCalls);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+    [Fact]
     public async Task RunAsync_DynamicTargetDisabledTwiceThenEnabled_PurchasesOnceWithoutSubstitution()
     {
         var now = new DateTimeOffset(2026, 8, 8, 2, 0, 0, TimeSpan.Zero);
@@ -344,4 +390,15 @@ public sealed class OrderTaskCoordinatorTests
             ])
         ]
     };
+
+    private sealed class CapturingDiagnosticLogger : IDiagnosticLogger
+    {
+        public List<string> Messages { get; } = [];
+
+        public Task LogAsync(string category, string message, CancellationToken cancellationToken)
+        {
+            Messages.Add($"{category}: {message}");
+            return Task.CompletedTask;
+        }
+    }
 }

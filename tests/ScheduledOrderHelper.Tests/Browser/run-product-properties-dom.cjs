@@ -11,6 +11,12 @@ if (process.argv[4] === "duplicate-name") {
   const names = dom.window.document.querySelectorAll("[data-property-name]");
   names[1].textContent = names[0].textContent;
 }
+if (process.argv[4] === "control-text-name") {
+  const name = dom.window.document.querySelector("[data-property-name]");
+  const control = dom.window.document.createElement("span");
+  control.textContent = "切换大图模式";
+  name.append(control);
+}
 if (process.argv[4] === "portal-groups") {
   const panel = dom.window.document.querySelector("section");
   const portal = dom.window.document.createElement("div");

@@ -107,7 +107,7 @@ public sealed class OrderTaskCoordinator
 
             if (preflightSelection.State is ProductSelectionState.Mismatch or ProductSelectionState.Ambiguous)
             {
-                return await NeedsUserActionAsync(task, "商品、SKU 或价格与已确认任务不一致。", cancellationToken);
+                return await NeedsUserActionAsync(task, preflightSelection.Message, cancellationToken);
             }
 
             var baselineResult = await ReadPendingOrdersAsync(cancellationToken);
@@ -151,7 +151,7 @@ public sealed class OrderTaskCoordinator
 
                 if (selection.State is ProductSelectionState.Mismatch or ProductSelectionState.Ambiguous)
                 {
-                    return await NeedsUserActionAsync(task, "商品或 SKU 与已确认任务不一致。", cancellationToken);
+                    return await NeedsUserActionAsync(task, selection.Message, cancellationToken);
                 }
 
                 if (selection.State == ProductSelectionState.Waiting)
@@ -203,11 +203,12 @@ public sealed class OrderTaskCoordinator
                     continue;
                 }
 
-                if (!CheckoutGuard.CanSubmit(checkout.Data!, task))
+                var checkoutEvaluation = CheckoutGuard.Evaluate(checkout.Data!, task);
+                if (!checkoutEvaluation.CanSubmit)
                 {
                     return await NeedsUserActionAsync(
                         task,
-                        checkout.Error?.Message ?? "确认订单页与已确认任务不一致。",
+                        checkoutEvaluation.Message,
                         cancellationToken);
                 }
 
@@ -376,7 +377,18 @@ public sealed class OrderTaskCoordinator
         CancellationToken cancellationToken)
     {
         Transition(task, TaskEvent.NeedsUserAction);
+        task.SetFailureReason(reason);
         await SaveAsync(task, cancellationToken);
+        try
+        {
+            await _diagnostics.LogAsync(
+                "NeedsUserAction",
+                $"Task {task.Id} reason={task.FailureReason}",
+                cancellationToken);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+        }
         await _notifications.ShowUserActionAsync(task, reason, cancellationToken);
         return task;
     }

@@ -1,4 +1,5 @@
 using ScheduledOrderHelper.App.Browser;
+using ScheduledOrderHelper.App.Security;
 
 namespace ScheduledOrderHelper.App.Domain;
 
@@ -46,6 +47,8 @@ public sealed class OrderTask
     public DateTimeOffset? VerifiedAt { get; private set; }
 
     public int AttemptCount { get; private set; }
+
+    public string? FailureReason { get; private set; }
 
     public IReadOnlySet<string> BaselineOrderIds { get; private set; } =
         new HashSet<string>(StringComparer.Ordinal);
@@ -122,7 +125,8 @@ public sealed class OrderTask
         DateTimeOffset? verifiedAt,
         int attemptCount,
         IEnumerable<string>? baselineOrderIds,
-        IEnumerable<ProductPropertySelection>? propertySelections = null) => new()
+        IEnumerable<ProductPropertySelection>? propertySelections = null,
+        string? failureReason = null) => new()
         {
             Id = id,
             ProductUrl = productUrl,
@@ -139,6 +143,7 @@ public sealed class OrderTask
             VerifiedOrderId = verifiedOrderId,
             VerifiedAt = verifiedAt,
             AttemptCount = attemptCount,
+            FailureReason = failureReason,
             BaselineOrderIds = baselineOrderIds is null
                 ? new HashSet<string>(StringComparer.Ordinal)
                 : new HashSet<string>(baselineOrderIds, StringComparer.Ordinal)
@@ -174,6 +179,11 @@ public sealed class OrderTask
     {
         EnsureNotTerminal();
         Status = OrderTaskStatus.Cancelled;
+    }
+
+    public void SetFailureReason(string reason)
+    {
+        FailureReason = SensitiveDataRedactor.Redact(reason.Trim());
     }
 
     internal void TransitionTo(OrderTaskStatus nextStatus)

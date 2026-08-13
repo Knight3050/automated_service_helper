@@ -104,6 +104,35 @@ public sealed class ProductSelectionGuardTests
         Assert.Equal(ProductSelectionState.Ready, ProductSelectionGuard.Evaluate(product, task, true).State);
     }
 
+    [Fact]
+    public void Evaluate_ControlTextPollutedSavedGroupName_MatchesCleanPageGroup()
+    {
+        var task = OrderTask.Create(
+            "https://detail.tmall.com/item.htm?id=1046554919824",
+            "1046554919824",
+            [
+                new ProductPropertySelection("颜色分类切换大图模式", "颜色分类切换大图模式", "vlog", "Vlog套装"),
+                new ProductPropertySelection("套餐", "套餐", "care-2", "随心换2年版")
+            ],
+            1,
+            300m,
+            "上海市 **路",
+            DateTimeOffset.UtcNow.AddMinutes(1));
+
+        var result = ProductSelectionGuard.Evaluate(Product(false, 299m), task, requirePrice: true);
+
+        Assert.Equal(ProductSelectionState.Ready, result.State);
+    }
+
+    [Fact]
+    public void Evaluate_MissingPrice_ReturnsSpecificReason()
+    {
+        var result = ProductSelectionGuard.Evaluate(Product(false, null), Task(), requirePrice: true);
+
+        Assert.Equal(ProductSelectionState.Ambiguous, result.State);
+        Assert.Contains("价格", result.Message);
+    }
+
     private static OrderTask Task() => OrderTask.Create(
         "https://detail.tmall.com/item.htm?id=1046554919824",
         "1046554919824",

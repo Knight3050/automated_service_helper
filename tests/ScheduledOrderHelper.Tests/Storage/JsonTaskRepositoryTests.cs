@@ -129,6 +129,31 @@ public sealed class JsonTaskRepositoryTests
     }
 
     [Fact]
+    public async Task SaveAsync_RoundTripsRedactedFailureReason()
+    {
+        var directory = Directory.CreateTempSubdirectory("scheduled-order-tests-");
+        try
+        {
+            var repository = new JsonTaskRepository(Path.Combine(directory.FullName, "tasks.json"));
+            var task = CreateTask();
+            task.TransitionTo(OrderTaskStatus.NeedsUserAction);
+            task.SetFailureReason("地址不一致：北京市朝阳区测试路 1 号，电话 13812345678");
+
+            await repository.SaveAsync(task, CancellationToken.None);
+            var loaded = await repository.LoadAsync(task.Id, CancellationToken.None);
+
+            Assert.NotNull(loaded);
+            Assert.Contains("地址不一致", loaded.FailureReason);
+            Assert.DoesNotContain("13812345678", loaded.FailureReason);
+            Assert.DoesNotContain("测试路", loaded.FailureReason);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task TryCancelAsync_WhenLatestStateIsVerifying_PreservesVerificationState()
     {
         var directory = Directory.CreateTempSubdirectory("scheduled-order-tests-");

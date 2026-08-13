@@ -132,6 +132,37 @@ public sealed class ProductPageScriptTests
     }
 
     [Fact]
+    public async Task ProductDom_ControlTextInGroupLabel_ReturnsCleanGroupName()
+    {
+        var root = FindRepositoryRoot();
+        var startInfo = new ProcessStartInfo("node")
+        {
+            WorkingDirectory = root,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8
+        };
+        startInfo.ArgumentList.Add(Path.Combine(root, "tests", "ScheduledOrderHelper.Tests", "Browser", "run-product-properties-dom.cjs"));
+        startInfo.ArgumentList.Add(Path.Combine(root, "src", "ScheduledOrderHelper.App", "Browser", "Scripts", "product-page.js"));
+        startInfo.ArgumentList.Add(Path.Combine(root, "tests", "ScheduledOrderHelper.Tests", "Fixtures", "product-properties-main-region.html"));
+        startInfo.ArgumentList.Add("control-text-name");
+
+        using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("Unable to start Node.js.");
+        var output = await process.StandardOutput.ReadToEndAsync();
+        var error = await process.StandardError.ReadToEndAsync();
+        await process.WaitForExitAsync();
+
+        Assert.True(process.ExitCode == 0, error);
+        var result = PageScriptRunner.Deserialize<ProductPageState>(output);
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal("颜色分类", result.Data!.PropertyGroups[0].Name);
+        Assert.Equal("color", result.Data.PropertyGroups[0].Key);
+    }
+
+    [Fact]
     public async Task ProductFixture_ReturnsProductSkuPriceAndSaleTime()
     {
         var root = FindRepositoryRoot();

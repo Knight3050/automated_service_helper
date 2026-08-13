@@ -54,6 +54,27 @@ public sealed class CheckoutGuardTests
         Assert.False(CheckoutGuard.CanSubmit(state, CreateTask()));
     }
 
+    [Fact]
+    public void Evaluate_AddressMismatch_ReturnsSpecificReason()
+    {
+        var result = CheckoutGuard.Evaluate(
+            CreateCheckout(address: "北京市***街"),
+            CreateTask());
+
+        Assert.False(result.CanSubmit);
+        Assert.Contains("地址", result.Message);
+    }
+
+    [Fact]
+    public void Evaluate_AmountAboveMaximum_ReturnsSpecificReason()
+    {
+        var result = CheckoutGuard.Evaluate(CreateCheckout(amount: 300m), CreateTask());
+
+        Assert.False(result.CanSubmit);
+        Assert.Contains("金额", result.Message);
+        Assert.Contains("299", result.Message);
+    }
+
     private static CheckoutState CreateCheckout(
         string productId = "1046554919824",
         string skuText = "红色",

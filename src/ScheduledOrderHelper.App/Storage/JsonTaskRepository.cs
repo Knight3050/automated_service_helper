@@ -236,7 +236,8 @@ public sealed class JsonTaskRepository : ITaskRepository
         DateTimeOffset? VerifiedAt,
         int AttemptCount,
         string[]? BaselineOrderIds,
-        ProductPropertySelectionDocument[]? PropertySelections = null)
+        ProductPropertySelectionDocument[]? PropertySelections = null,
+        string? FailureReason = null)
     {
         public static OrderTaskDocument FromDomain(OrderTask task) => new(
             task.Id,
@@ -256,7 +257,8 @@ public sealed class JsonTaskRepository : ITaskRepository
             task.BaselineOrderIds.ToArray(),
             task.PropertySelections.Count == 0
                 ? null
-                : task.PropertySelections.Select(ProductPropertySelectionDocument.FromDomain).ToArray());
+                : task.PropertySelections.Select(ProductPropertySelectionDocument.FromDomain).ToArray(),
+            task.FailureReason);
 
         public OrderTask ToDomain() => OrderTask.Restore(
             Id,
@@ -274,7 +276,8 @@ public sealed class JsonTaskRepository : ITaskRepository
             VerifiedAt,
             AttemptCount,
             BaselineOrderIds,
-            PropertySelections?.Select(selection => selection.ToDomain()));
+            PropertySelections?.Select(selection => selection.ToDomain()),
+            FailureReason);
     }
 
     private sealed record ProductPropertySelectionDocument(

@@ -95,6 +95,32 @@
     }
     return false;
   };
+  const isBeforeNode = (candidate, boundary) =>
+    Boolean(candidate.compareDocumentPosition(boundary) & window.Node.DOCUMENT_POSITION_FOLLOWING);
+  const collectMainDisplayedPrices = region => {
+    const selector = "[data-price], [class*='Price'], [class*='price']";
+    const candidates = [...region.querySelectorAll(selector)]
+      .filter(isVisible)
+      .filter(element => !isReferencePrice(element, region))
+      .map(element => ({
+        element,
+        text: normalizeText(element.textContent),
+        value: parseMoney(element.textContent),
+        isStartingPrice: /起/.test(normalizeText(element.textContent))
+      }))
+      .filter(candidate => /[¥￥]/.test(candidate.text))
+      .filter(candidate => candidate.value !== null && candidate.value > 0);
+    const firstPropertyGroup = getPropertyGroupElements(region)[0] || null;
+    const candidatesAboveProperties = firstPropertyGroup
+      ? candidates.filter(candidate => isBeforeNode(candidate.element, firstPropertyGroup))
+      : [];
+    const positionedCandidates = candidatesAboveProperties.length > 0 ? candidatesAboveProperties : candidates;
+    return positionedCandidates.filter(candidate =>
+      !positionedCandidates.some(other =>
+        other !== candidate &&
+        candidate.value === other.value &&
+        candidate.element.contains(other.element)));
+  };
   const mainPurchaseDiagnostics = () => {
     const semanticBuyElements = [...document.querySelectorAll("button, [role='button'], a, div, span")]
       .filter(isVisible)
@@ -204,8 +230,8 @@
     if (!propertyResult.ok) return { contractError: propertyResult.message };
     const titleElements = [...main.region.querySelectorAll("[data-title], h1, [class*='Title'], [class*='title']")].filter(isVisible);
     const titleValues = [...new Set(titleElements.map(element => normalizeText(element.textContent)).filter(Boolean))];
-    const priceElements = [...main.region.querySelectorAll("[data-price], [class*='Price'], [class*='price']")].filter(isVisible);
-    const priceValues = [...new Set(priceElements.map(element => parseMoney(element.textContent)).filter(value => value !== null))];
+    const priceCandidates = collectMainDisplayedPrices(main.region);
+    const priceValues = [...new Set(priceCandidates.map(candidate => candidate.value))];
     const timeElements = [...main.region.querySelectorAll("[data-sale-time], [class*='Time'], [class*='time']")].filter(isVisible);
     const timeValues = [...new Set(timeElements.map(element => normalizeText(element.textContent)).filter(value => /20\d{2}.*\d{1,2}:\d{2}/.test(value)))];
     const skuOptions = propertyResult.groups.flatMap(group => group.options);
@@ -333,11 +359,7 @@
 
       const finalSnapshot = readPricingPath();
       if (!finalSnapshot.ok) return failPrice(finalSnapshot.message);
-      const priceCandidates = [...finalSnapshot.region.querySelectorAll("[data-price], [class*='Price'], [class*='price']")]
-        .filter(isVisible)
-        .filter(element => !isReferencePrice(element, finalSnapshot.region))
-        .map(element => ({ element, value: parseMoney(element.textContent) }))
-        .filter(candidate => candidate.value !== null && candidate.value > 0);
+      const priceCandidates = collectMainDisplayedPrices(finalSnapshot.region);
       const priceValues = [...new Set(priceCandidates.map(candidate => candidate.value))];
       if (priceValues.length !== 1) {
         const diagnostic = priceCandidates

@@ -55,6 +55,37 @@ public sealed class ProductPricingScriptTests
         Assert.Equal(0, root.GetProperty("floatingClicks").GetInt32());
     }
 
+    [Theory]
+    [InlineData("pricing-split-starting")]
+    [InlineData("pricing-nested-duplicate")]
+    [InlineData("pricing-below-property")]
+    public async Task ResolvePrice_MainSplitPriceCandidates_ReturnsMainPriceWithoutPurchaseClick(string mode)
+    {
+        var output = await RunAsync(mode);
+        using var document = JsonDocument.Parse(output);
+        var root = document.RootElement;
+        var result = PageScriptRunner.Deserialize<ProductPriceResult>(root.GetProperty("result").GetRawText());
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal(3799m, result.Data!.UnitPrice);
+        Assert.Equal(0, root.GetProperty("purchaseClicks").GetInt32());
+        Assert.Equal(0, root.GetProperty("floatingClicks").GetInt32());
+    }
+
+    [Fact]
+    public async Task ResolvePrice_TwoDifferentMainPricesAboveProperties_RemainsAmbiguous()
+    {
+        var output = await RunAsync("pricing-two-main");
+        using var document = JsonDocument.Parse(output);
+        var root = document.RootElement;
+        var result = PageScriptRunner.Deserialize<ProductPriceResult>(root.GetProperty("result").GetRawText());
+
+        Assert.False(result.Ok);
+        Assert.Equal(PageFailureKind.Ambiguous, result.Error!.Kind);
+        Assert.Equal(0, root.GetProperty("purchaseClicks").GetInt32());
+        Assert.Equal(0, root.GetProperty("floatingClicks").GetInt32());
+    }
+
     [Fact]
     public async Task ResolvePrice_DisabledTarget_ReturnsAmbiguousWithoutAnyClick()
     {

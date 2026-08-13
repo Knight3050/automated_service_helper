@@ -21,7 +21,11 @@ if (process.argv[4] === "portal-groups") {
 if (process.argv[4] === "pricing-exact" ||
     process.argv[4] === "pricing-ambiguous" ||
     process.argv[4] === "pricing-current-and-original" ||
-    process.argv[4] === "pricing-disabled") {
+    process.argv[4] === "pricing-disabled" ||
+    process.argv[4] === "pricing-split-starting" ||
+    process.argv[4] === "pricing-nested-duplicate" ||
+    process.argv[4] === "pricing-below-property" ||
+    process.argv[4] === "pricing-two-main") {
   const clickOrder = [];
   let purchaseClicks = 0;
   let floatingClicks = 0;
@@ -38,11 +42,37 @@ if (process.argv[4] === "pricing-exact" ||
     care2.setAttribute("aria-checked", "true");
     dom.window.document.querySelector("[data-price]").textContent = "¥399.00";
   });
+  const firstGroup = dom.window.document.querySelector("[data-property-group]");
+  const createSplitPrice = value => {
+    const price = dom.window.document.createElement("div");
+    price.className = "highlightPrice--asfw5V1e";
+    price.innerHTML = `<span class="symbol--ZqZXkLDL">&#xFFE5;</span><span class="text--jyiUrkMu">${value}</span><span class="desc--kVa4z4pl">&#x8D77;</span>`;
+    return price;
+  };
+  if (["pricing-split-starting", "pricing-nested-duplicate", "pricing-below-property", "pricing-two-main"].includes(process.argv[4])) {
+    dom.window.document.querySelector("[data-price]").style.display = "none";
+    const mainPrice = createSplitPrice("3799");
+    if (process.argv[4] === "pricing-nested-duplicate") {
+      const wrapper = dom.window.document.createElement("div");
+      wrapper.className = "priceWrapper--Fixture";
+      wrapper.append(mainPrice);
+      firstGroup.before(wrapper);
+    } else {
+      firstGroup.before(mainPrice);
+    }
+    if (process.argv[4] === "pricing-below-property") {
+      const secondary = dom.window.document.createElement("span");
+      secondary.dataset.price = "";
+      secondary.innerHTML = "&#xFFE5;4999";
+      dom.window.document.querySelector("[data-property-group='plan']").after(secondary);
+    }
+    if (process.argv[4] === "pricing-two-main") firstGroup.before(createSplitPrice("3899"));
+  }
   if (process.argv[4] === "pricing-ambiguous") {
     const duplicatePrice = dom.window.document.createElement("span");
     duplicatePrice.dataset.price = "";
     duplicatePrice.textContent = "¥499.00";
-    dom.window.document.querySelector("[data-main-purchase]").append(duplicatePrice);
+    firstGroup.before(duplicatePrice);
   }
   if (process.argv[4] === "pricing-current-and-original") {
     const originalPrice = dom.window.document.createElement("span");

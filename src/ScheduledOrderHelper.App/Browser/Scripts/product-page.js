@@ -121,6 +121,18 @@
         candidate.value === other.value &&
         candidate.element.contains(other.element)));
   };
+  const findMainDisplayedPriceRegion = propertyRegion => {
+    for (let current = propertyRegion;
+         current && current !== document.body && current !== document.documentElement;
+         current = current.parentElement) {
+      const firstPropertyGroup = getPropertyGroupElements(current)[0] || null;
+      if (!firstPropertyGroup) continue;
+      const hasMainPriceAboveProperties = collectMainDisplayedPrices(current)
+        .some(candidate => isBeforeNode(candidate.element, firstPropertyGroup));
+      if (hasMainPriceAboveProperties) return current;
+    }
+    return null;
+  };
   const mainPurchaseDiagnostics = () => {
     const semanticBuyElements = [...document.querySelectorAll("button, [role='button'], a, div, span")]
       .filter(isVisible)
@@ -359,7 +371,8 @@
 
       const finalSnapshot = readPricingPath();
       if (!finalSnapshot.ok) return failPrice(finalSnapshot.message);
-      const priceCandidates = collectMainDisplayedPrices(finalSnapshot.region);
+      const priceRegion = findMainDisplayedPriceRegion(finalSnapshot.region);
+      const priceCandidates = priceRegion ? collectMainDisplayedPrices(priceRegion) : [];
       const priceValues = [...new Set(priceCandidates.map(candidate => candidate.value))];
       if (priceValues.length !== 1) {
         const diagnostic = priceCandidates

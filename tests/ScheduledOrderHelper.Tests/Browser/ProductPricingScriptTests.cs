@@ -59,6 +59,7 @@ public sealed class ProductPricingScriptTests
     [InlineData("pricing-split-starting")]
     [InlineData("pricing-nested-duplicate")]
     [InlineData("pricing-below-property")]
+    [InlineData("pricing-sibling-region")]
     public async Task ResolvePrice_MainSplitPriceCandidates_ReturnsMainPriceWithoutPurchaseClick(string mode)
     {
         var output = await RunAsync(mode);

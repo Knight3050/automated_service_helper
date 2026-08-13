@@ -25,7 +25,8 @@ if (process.argv[4] === "pricing-exact" ||
     process.argv[4] === "pricing-split-starting" ||
     process.argv[4] === "pricing-nested-duplicate" ||
     process.argv[4] === "pricing-below-property" ||
-    process.argv[4] === "pricing-two-main") {
+    process.argv[4] === "pricing-two-main" ||
+    process.argv[4] === "pricing-sibling-region") {
   const clickOrder = [];
   let purchaseClicks = 0;
   let floatingClicks = 0;
@@ -67,6 +68,18 @@ if (process.argv[4] === "pricing-exact" ||
       dom.window.document.querySelector("[data-property-group='plan']").after(secondary);
     }
     if (process.argv[4] === "pricing-two-main") firstGroup.before(createSplitPrice("3899"));
+  }
+  if (process.argv[4] === "pricing-sibling-region") {
+    const main = dom.window.document.querySelector("[data-main-purchase]");
+    main.removeAttribute("data-main-purchase");
+    const oldPrice = main.querySelector("[data-price]");
+    oldPrice.style.display = "none";
+    const mainPrice = createSplitPrice("3799");
+    const controls = dom.window.document.createElement("section");
+    controls.className = "skuControls--Fixture";
+    [...main.querySelectorAll("[data-property-group], [data-quantity], [data-buy-now]")]
+      .forEach(element => controls.append(element));
+    main.append(mainPrice, controls);
   }
   if (process.argv[4] === "pricing-ambiguous") {
     const duplicatePrice = dom.window.document.createElement("span");

@@ -68,6 +68,7 @@ public sealed class ProductPricingScriptTests
 
         Assert.True(result.Ok, result.Error?.Message);
         Assert.Equal(3799m, result.Data!.UnitPrice);
+        Assert.True(result.Data.IsStartingPrice);
         Assert.Equal(0, root.GetProperty("purchaseClicks").GetInt32());
         Assert.Equal(0, root.GetProperty("floatingClicks").GetInt32());
     }

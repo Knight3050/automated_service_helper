@@ -53,7 +53,8 @@ public sealed class ProductPriceCoordinator : IDisposable
             _viewModel.TryApplyResolvedPrice(
                 request.Version,
                 result.Data.UnitPrice,
-                ProductPriceSource.ExactCombination);
+                ProductPriceSource.ExactCombination,
+                result.Data.IsStartingPrice);
         }
         catch (OperationCanceledException) when (current.IsCancellationRequested)
         {

@@ -18,4 +18,5 @@ public sealed record ProductPriceRequest(
 
 public sealed record ProductPriceResult(
     decimal UnitPrice,
-    IReadOnlyList<ProductPropertySelection> SelectedProperties);
+    IReadOnlyList<ProductPropertySelection> SelectedProperties,
+    bool IsStartingPrice = false);

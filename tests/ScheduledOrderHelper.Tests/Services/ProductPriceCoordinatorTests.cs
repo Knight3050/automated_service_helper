@@ -68,6 +68,26 @@ public sealed class ProductPriceCoordinatorTests
     }
 
     [Fact]
+    public async Task ResolveAsync_StartingDisplayedPrice_PreservesCeilingAndShowsStartingHint()
+    {
+        var viewModel = CreateViewModel();
+        var request = Request(viewModel.BeginPriceResolution(), "vlog");
+        var browser = new FakeBrowserSession([], [])
+        {
+            ProductPriceResolver = (_, _) => Task.FromResult(
+                PageResult<ProductPriceResult>.Success(
+                    new ProductPriceResult(3799m, request.PropertySelections, IsStartingPrice: true)))
+        };
+        using var coordinator = new ProductPriceCoordinator(browser, viewModel);
+
+        await coordinator.ResolveAsync(request, CancellationToken.None);
+
+        Assert.Equal(3799m, viewModel.MaximumAmount);
+        Assert.Contains("起", viewModel.MaximumAmountHint);
+        Assert.Contains("上限", viewModel.MaximumAmountHint);
+    }
+
+    [Fact]
     public async Task ResolveAsync_BrowserThrows_UsesFallbackWithoutPropagatingException()
     {
         var viewModel = CreateViewModel();

@@ -373,7 +373,8 @@
         ok: true,
         data: {
           unitPrice: priceValues[0],
-          selectedProperties
+          selectedProperties,
+          isStartingPrice: priceCandidates.some(candidate => candidate.isStartingPrice)
         },
         error: null
       };

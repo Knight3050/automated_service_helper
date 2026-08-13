@@ -27,6 +27,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     private long _priceResolutionVersion;
     private string _priceResolutionError = string.Empty;
     private bool _combinationPriceFallback;
+    private bool _isStartingPrice;
     private bool _hasActiveTask;
     private bool _isWaitingForAddressLogin;
     private string _statusText = "请先在右侧登录淘宝，然后输入商品链接。";
@@ -135,12 +136,17 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     {
         _priceResolutionError = string.Empty;
         _combinationPriceFallback = false;
+        _isStartingPrice = false;
         OnPropertyChanged(nameof(MaximumAmountError));
         OnPropertyChanged(nameof(MaximumAmountHint));
         return ++_priceResolutionVersion;
     }
 
-    public bool TryApplyResolvedPrice(long version, decimal unitPrice, ProductPriceSource source)
+    public bool TryApplyResolvedPrice(
+        long version,
+        decimal unitPrice,
+        ProductPriceSource source,
+        bool isStartingPrice = false)
     {
         if (version != _priceResolutionVersion || unitPrice <= 0m)
         {
@@ -151,6 +157,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         _priceSource = source;
         _priceResolutionError = string.Empty;
         _combinationPriceFallback = false;
+        _isStartingPrice = isStartingPrice;
         OnPropertyChanged(nameof(PriceSource));
         OnPropertyChanged(nameof(MaximumAmountHint));
         RecalculateMaximumAmount();
@@ -170,6 +177,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             _priceSource = ProductPriceSource.DisplayedPriceFallback;
             _priceResolutionError = string.Empty;
             _combinationPriceFallback = true;
+            _isStartingPrice = false;
             StatusText = "组合价格无法确认，按商品展示价计算。";
             OnPropertyChanged(nameof(PriceSource));
             OnPropertyChanged(nameof(MaximumAmountHint));
@@ -181,6 +189,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         _currentUnitPrice = null;
         _priceResolutionError = message.Trim();
         _combinationPriceFallback = false;
+        _isStartingPrice = false;
         StatusText = _priceResolutionError;
         RecalculateMaximumAmount();
         OnPropertyChanged(nameof(MaximumAmountError));
@@ -195,6 +204,8 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
     public string MaximumAmountHint => _combinationPriceFallback
         ? "组合价格无法确认，按商品展示价计算"
+        : PriceSource == ProductPriceSource.ExactCombination && _isStartingPrice
+            ? "按所选属性组合展示价（起）计算，确认订单金额不得超过此上限"
         : PriceSource == ProductPriceSource.ExactCombination
             ? "按所选属性组合价格计算"
             : "按当前展示价计算";

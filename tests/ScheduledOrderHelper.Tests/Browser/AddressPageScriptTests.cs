@@ -8,6 +8,27 @@ namespace ScheduledOrderHelper.Tests.Browser;
 public sealed class AddressPageScriptTests
 {
     [Fact]
+    public async Task AddressList_ReturnsAllCompleteAddressesInPageOrder()
+    {
+        var output = await RunAsync("address-next-table.html");
+        using var document = JsonDocument.Parse(output);
+        var data = document.RootElement.GetProperty("result").GetProperty("data");
+
+        Assert.True(data.TryGetProperty("addresses", out var addresses));
+        Assert.Equal(2, addresses.GetArrayLength());
+        Assert.Equal(
+            "测试用户甲 / 138****0000 / 测试省 测试市 测试区 测试街道 / 测试路 8 号",
+            addresses[0].GetString());
+        Assert.Equal(
+            "测试用户乙 / 139****1111 / 其他省 其他市 / 其他地址",
+            addresses[1].GetString());
+
+        var result = PageScriptRunner.Deserialize<DefaultAddressState>(
+            document.RootElement.GetProperty("result").GetRawText());
+        Assert.Equal(2, result.Data!.Addresses.Count);
+    }
+
+    [Fact]
     public async Task AddressList_ReturnsFirstCompleteVisibleAddressWithoutClicking()
     {
         var output = await RunAsync("address-default.html");
@@ -21,7 +42,7 @@ public sealed class AddressPageScriptTests
     }
 
     [Fact]
-    public async Task MultipleDefaultMarkers_ReturnsFirstAddressWithoutClicking()
+    public async Task MultipleDefaultMarkers_ReturnsDistinctAddressesInPageOrderWithoutClicking()
     {
         var output = await RunAsync("address-duplicate-default.html");
         using var document = JsonDocument.Parse(output);
@@ -30,21 +51,25 @@ public sealed class AddressPageScriptTests
 
         Assert.True(result.Ok, result.Error?.Message);
         Assert.Equal("张** / 138****0000 / 上海市浦东新区 / ***路 8 号", result.Data!.Summary);
+        Assert.Equal(
+        [
+            "张** / 138****0000 / 上海市浦东新区 / ***路 8 号",
+            "王** / 137****2222 / 广东省深圳市 / ***街 2 号"
+        ], result.Data.Addresses);
         Assert.Equal(0, root.GetProperty("clicks").GetInt32());
     }
 
     [Fact]
-    public async Task IncompleteFirstAddress_DoesNotFallThroughToSecondAddress()
+    public async Task IncompleteAddress_IsExcludedAndFirstCompleteAddressIsSelected()
     {
         var output = await RunAsync("address-first-incomplete.html");
         using var document = JsonDocument.Parse(output);
         var root = document.RootElement;
         var result = PageScriptRunner.Deserialize<DefaultAddressState>(root.GetProperty("result").GetRawText());
 
-        Assert.False(result.Ok);
-        Assert.Equal(PageFailureKind.Ambiguous, result.Error!.Kind);
-        Assert.Contains("第一条", result.Error.Message);
-        Assert.DoesNotContain("第二位用户", result.Error.Message);
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal("第二位用户 / 138****0000 / 上海市浦东新区 / ***路 8 号", result.Data!.Summary);
+        Assert.Single(result.Data.Addresses);
         Assert.Equal(0, root.GetProperty("clicks").GetInt32());
     }
 

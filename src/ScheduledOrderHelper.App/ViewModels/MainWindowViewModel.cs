@@ -48,6 +48,8 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
     public ObservableCollection<ProductPropertyGroupViewModel> PropertyGroups { get; } = [];
 
+    public ObservableCollection<string> AddressOptions { get; } = [];
+
     public bool HasDynamicProperties => PropertyGroups.Count > 0;
 
     public IReadOnlyList<ProductPropertySelection> SelectedPropertyPath => PropertyGroups
@@ -218,6 +220,21 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     {
         get => _addressSummary;
         set => SetField(ref _addressSummary, value);
+    }
+
+    public void ApplyAddresses(IEnumerable<string> addresses)
+    {
+        AddressOptions.Clear();
+        foreach (var address in addresses
+                     .Select(value => value.Trim())
+                     .Where(value => !string.IsNullOrWhiteSpace(value))
+                     .Distinct(StringComparer.Ordinal))
+        {
+            AddressOptions.Add(address);
+        }
+
+        AddressSummary = AddressOptions.FirstOrDefault() ?? string.Empty;
+        OnPropertyChanged(nameof(AddressOptions));
     }
 
     public bool HasActiveTask

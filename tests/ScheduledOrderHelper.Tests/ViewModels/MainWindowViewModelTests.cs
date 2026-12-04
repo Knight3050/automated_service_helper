@@ -7,6 +7,25 @@ namespace ScheduledOrderHelper.Tests.ViewModels;
 public sealed class MainWindowViewModelTests
 {
     [Fact]
+    public void ApplyAddresses_ReplacesOptionsAndSelectsFirstWhileRemainingEditable()
+    {
+        var viewModel = new MainWindowViewModel(
+            new FakeClock(new DateTimeOffset(2026, 8, 8, 1, 0, 0, TimeSpan.Zero)));
+        viewModel.ApplyAddresses(
+        [
+            "张** / 138****0000 / 上海市***路",
+            "李** / 139****1111 / 北京市***街"
+        ]);
+
+        Assert.Equal(2, viewModel.AddressOptions.Count);
+        Assert.Equal(viewModel.AddressOptions[0], viewModel.AddressSummary);
+
+        viewModel.AddressSummary = "手动输入的收货地址";
+
+        Assert.Equal("手动输入的收货地址", viewModel.AddressSummary);
+    }
+
+    [Fact]
     public void IsWaitingForAddressLogin_ChangesObservableUiState()
     {
         var viewModel = new MainWindowViewModel(

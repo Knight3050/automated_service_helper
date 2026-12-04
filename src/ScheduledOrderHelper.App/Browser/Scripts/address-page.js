@@ -93,34 +93,37 @@
       };
     }
 
-    const card = cards[0];
-    const explicitSummary = normalizeText(card.getAttribute("data-address-summary"));
-    const tableFields = card.matches("tr")
-      ? [
-          tableColumnText(card, 0),
-          tableColumnText(card, 1),
-          tableColumnText(card, 2),
-          tableColumnText(card, 3, ".address-tag-label")
-        ]
-      : [];
-    const fields = (tableFields.length > 0 ? tableFields : [
-      firstUniqueText(card, "[data-recipient], [class*='Recipient'], [class*='recipient'], [class*='Consignee'], [class*='consignee']"),
-      firstUniqueText(card, "[data-phone], [class*='Phone'], [class*='phone'], [class*='Mobile'], [class*='mobile']"),
-      firstUniqueText(card, "[data-region], [class*='Region'], [class*='region'], [class*='Area'], [class*='area']"),
-      firstUniqueText(card, "[data-address-detail], [class*='AddressDetail'], [class*='addressDetail'], [class*='detail']")
-    ]).filter(Boolean);
-    const summary = explicitSummary || fields.join(" / ");
-    if (!summary || (!explicitSummary && fields.length < 3)) {
+    const parseSummary = card => {
+      const explicitSummary = normalizeText(card.getAttribute("data-address-summary"));
+      if (explicitSummary) return explicitSummary;
+
+      const fields = card.matches("tr")
+        ? [
+            tableColumnText(card, 0),
+            tableColumnText(card, 1),
+            tableColumnText(card, 2),
+            tableColumnText(card, 3, ".address-tag-label")
+          ]
+        : [
+            firstUniqueText(card, "[data-recipient], [class*='Recipient'], [class*='recipient'], [class*='Consignee'], [class*='consignee']"),
+            firstUniqueText(card, "[data-phone], [class*='Phone'], [class*='phone'], [class*='Mobile'], [class*='mobile']"),
+            firstUniqueText(card, "[data-region], [class*='Region'], [class*='region'], [class*='Area'], [class*='area']"),
+            firstUniqueText(card, "[data-address-detail], [class*='AddressDetail'], [class*='addressDetail'], [class*='detail']")
+          ];
+      return fields.every(Boolean) ? fields.join(" / ") : "";
+    };
+    const addresses = [...new Set(cards.map(parseSummary).filter(Boolean))];
+    if (addresses.length === 0) {
       return {
         ok: false,
         data: null,
-        error: { kind: "ambiguous", message: `第一条收货地址数据不完整（${diagnostics()}）。` }
+        error: { kind: "ambiguous", message: `未找到完整的收货地址数据（${diagnostics()}）。` }
       };
     }
 
     return {
       ok: true,
-      data: { summary },
+      data: { summary: addresses[0], addresses },
       error: null
     };
   } catch (error) {

@@ -42,6 +42,31 @@ public sealed class ProductSetupWorkflowTests
     }
 
     [Fact]
+    public async Task RunAsync_ReturnsEntireAddressListInPageOrder()
+    {
+        var browser = new FakeBrowserSession([], [])
+        {
+            DefaultProductState = Product(),
+            DefaultAddressResult = PageResult<DefaultAddressState>.Success(
+                new DefaultAddressState("张** / 138****0000 / 上海市***路")
+                {
+                    Addresses =
+                    [
+                        "张** / 138****0000 / 上海市***路",
+                        "李** / 139****1111 / 北京市***街"
+                    ]
+                })
+        };
+        var workflow = new ProductSetupWorkflow(browser);
+
+        var result = await workflow.RunAsync(ProductUri, CancellationToken.None);
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal(2, result.Data!.Addresses.Count);
+        Assert.Equal("张** / 138****0000 / 上海市***路", result.Data.Addresses[0]);
+    }
+
+    [Fact]
     public async Task RunAsync_AddressReadFails_ReturnsProductWithManualEntryWarning()
     {
         var browser = new FakeBrowserSession([], [])

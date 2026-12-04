@@ -8,6 +8,55 @@ namespace ScheduledOrderHelper.Tests.Browser;
 public sealed class ProductPageScriptTests
 {
     [Fact]
+    public async Task ProductDom_EmptyLoadingShell_ReturnsTransientNavigationFailure()
+    {
+        var result = await RunProductDomAsync("product-empty-loading.html");
+
+        Assert.False(result.Ok);
+        Assert.Equal(PageFailureKind.Navigation, result.Error!.Kind);
+    }
+
+    [Fact]
+    public async Task ProductDom_RiskControlShell_RemainsUserActionFailure()
+    {
+        var result = await RunProductDomAsync("product-risk-control.html");
+
+        Assert.False(result.Ok);
+        Assert.Equal(PageFailureKind.RiskControl, result.Error!.Kind);
+    }
+
+    [Fact]
+    public async Task ProductDom_SplitSkuAndQuantityRootsWithoutBuyButton_RemainsReadable()
+    {
+        var root = FindRepositoryRoot();
+        var startInfo = new ProcessStartInfo("node")
+        {
+            WorkingDirectory = root,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8
+        };
+        startInfo.ArgumentList.Add(Path.Combine(root, "tests", "ScheduledOrderHelper.Tests", "Browser", "run-product-properties-dom.cjs"));
+        startInfo.ArgumentList.Add(Path.Combine(root, "src", "ScheduledOrderHelper.App", "Browser", "Scripts", "product-page.js"));
+        startInfo.ArgumentList.Add(Path.Combine(root, "tests", "ScheduledOrderHelper.Tests", "Fixtures", "product-properties-split-roots-no-buy.html"));
+
+        using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("Unable to start Node.js.");
+        var output = await process.StandardOutput.ReadToEndAsync();
+        var error = await process.StandardError.ReadToEndAsync();
+        await process.WaitForExitAsync();
+
+        Assert.True(process.ExitCode == 0, error);
+        var result = PageScriptRunner.Deserialize<ProductPageState>(output);
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal("1046554919824", result.Data!.ProductId);
+        Assert.Equal("测试销售时刻分区商品", result.Data.Title);
+        Assert.Equal(2, result.Data.PropertyGroups.Count);
+    }
+
+    [Fact]
     public async Task ProductDom_CurrentTmallDivControls_ReadsMainPropertyGroups()
     {
         var root = FindRepositoryRoot();
@@ -222,5 +271,30 @@ public sealed class ProductPageScriptTests
         }
 
         return directory?.FullName ?? throw new DirectoryNotFoundException("Repository root was not found.");
+    }
+
+    private static async Task<PageResult<ProductPageState>> RunProductDomAsync(string fixture)
+    {
+        var root = FindRepositoryRoot();
+        var startInfo = new ProcessStartInfo("node")
+        {
+            WorkingDirectory = root,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8
+        };
+        startInfo.ArgumentList.Add(Path.Combine(root, "tests", "ScheduledOrderHelper.Tests", "Browser", "run-product-properties-dom.cjs"));
+        startInfo.ArgumentList.Add(Path.Combine(root, "src", "ScheduledOrderHelper.App", "Browser", "Scripts", "product-page.js"));
+        startInfo.ArgumentList.Add(Path.Combine(root, "tests", "ScheduledOrderHelper.Tests", "Fixtures", fixture));
+
+        using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("Unable to start Node.js.");
+        var output = await process.StandardOutput.ReadToEndAsync();
+        var error = await process.StandardError.ReadToEndAsync();
+        await process.WaitForExitAsync();
+        Assert.True(process.ExitCode == 0, error);
+        return PageScriptRunner.Deserialize<ProductPageState>(output);
     }
 }

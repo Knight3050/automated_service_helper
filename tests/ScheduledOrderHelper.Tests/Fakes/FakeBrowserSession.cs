@@ -21,6 +21,8 @@ internal sealed class FakeBrowserSession : IBrowserSession
 
     public int PurchaseCalls { get; private set; }
 
+    public Queue<PageResult<PurchaseStartResult>> PurchaseResults { get; } = new();
+
     public Queue<ProductPageState> ProductStates { get; } = new();
 
     public ProductPageState? DefaultProductState { get; set; }
@@ -99,6 +101,11 @@ internal sealed class FakeBrowserSession : IBrowserSession
         CancellationToken cancellationToken)
     {
         PurchaseCalls++;
+        if (PurchaseResults.Count > 0)
+        {
+            return Task.FromResult(PurchaseResults.Dequeue());
+        }
+
         return Task.FromResult(
             PageResult<PurchaseStartResult>.Success(new PurchaseStartResult(true, task.SkuId, task.Quantity)
             {

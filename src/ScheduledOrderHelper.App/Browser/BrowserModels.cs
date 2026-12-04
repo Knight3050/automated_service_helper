@@ -31,11 +31,16 @@ public sealed record SkuOption(string Id, string Text, bool Disabled, bool Selec
 
 public sealed record LoginState(bool LoggedIn);
 
-public sealed record DefaultAddressState(string Summary);
+public sealed record DefaultAddressState(string Summary)
+{
+    public IReadOnlyList<string> Addresses { get; init; } = [];
+}
 
 public sealed record PurchaseStartResult(bool Clicked, string SelectedSkuId, int Quantity)
 {
     public IReadOnlyList<ProductPropertySelection> SelectedProperties { get; init; } = [];
+
+    public string? WaitReason { get; init; }
 }
 
 public sealed class ProductPageState

@@ -134,10 +134,11 @@
                                Text="{Binding TimeZoneDisplay}" TextWrapping="Wrap" />
 
                     <TextBlock Margin="0,12,0,4" Text="收货地址摘要" FontWeight="SemiBold" />
-                    <TextBox Height="32"
-                             AutomationProperties.AutomationId="AddressSummaryInput"
-                             ToolTip="请只填写页面显示的脱敏摘要，例如：上海市***路"
-                             Text="{Binding AddressSummary, UpdateSourceTrigger=PropertyChanged}" />
+                    <ComboBox Height="32" IsEditable="True" IsTextSearchEnabled="True"
+                              AutomationProperties.AutomationId="AddressSummaryInput"
+                              ToolTip="可从已读取的完整地址中选择，也可手动输入页面显示的脱敏摘要"
+                              ItemsSource="{Binding AddressOptions}"
+                              Text="{Binding AddressSummary, UpdateSourceTrigger=PropertyChanged}" />
                     <Button Margin="0,6,0,0" Height="32" Content="跳过地址读取"
                             Click="SkipAddressRead_Click">
                         <Button.Style>

@@ -5,7 +5,10 @@ namespace ScheduledOrderHelper.App.Services;
 public sealed record ProductSetupResult(
     ProductPageState Product,
     string? DefaultAddress,
-    string? AddressWarning);
+    string? AddressWarning)
+{
+    public IReadOnlyList<string> Addresses { get; init; } = [];
+}
 
 public sealed record ProductSetupProgress(bool WaitingForAddressLogin, string Message);
 
@@ -64,6 +67,7 @@ public sealed class ProductSetupWorkflow
         }
 
         string? defaultAddress = null;
+        IReadOnlyList<string> addresses = [];
         string? warning = null;
         try
         {
@@ -79,7 +83,11 @@ public sealed class ProductSetupWorkflow
                 cancellationToken);
             if (addressResult.Ok)
             {
-                defaultAddress = addressResult.Data!.Summary.Trim();
+                var state = addressResult.Data!;
+                addresses = state.Addresses.Count > 0
+                    ? state.Addresses
+                    : [state.Summary];
+                defaultAddress = addresses[0].Trim();
             }
             else
             {
@@ -88,7 +96,7 @@ public sealed class ProductSetupWorkflow
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
-            warning = $"第一条地址读取失败（{exception.Message}），请手动填写收货地址摘要。";
+            warning = $"地址列表读取失败（{exception.Message}），请手动填写收货地址摘要。";
         }
         finally
         {
@@ -115,7 +123,10 @@ public sealed class ProductSetupWorkflow
         }
 
         return PageResult<ProductSetupResult>.Success(
-            new ProductSetupResult(product, defaultAddress, warning));
+            new ProductSetupResult(product, defaultAddress, warning)
+            {
+                Addresses = addresses
+            });
     }
 
     private static string AppendWarning(string? current, string next) =>

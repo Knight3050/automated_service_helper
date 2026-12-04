@@ -157,6 +157,103 @@ if (process.argv[4] === "purchase-sequential") {
   process.stdout.write(JSON.stringify({ result, clickOrder, purchaseClicks, floatingClicks }));
   process.exit(0);
 }
+if (process.argv[4] === "purchase-delayed-selection") {
+  const clickOrder = [];
+  let purchaseClicks = 0;
+  const vlog = dom.window.document.querySelector("[data-property-option='vlog']");
+  const care2 = dom.window.document.querySelector("[data-property-option='care-2']");
+  vlog.setAttribute("aria-checked", "false");
+  care2.setAttribute("aria-checked", "false");
+  vlog.addEventListener("click", () => clickOrder.push("vlog"));
+  care2.addEventListener("click", () => clickOrder.push("care-2"));
+  dom.window.document.querySelector("[data-buy-now]").addEventListener("click", () => purchaseClicks++);
+  dom.window.__scheduledOrderInput = {
+    action: "beginPurchase",
+    task: {
+      productId: "1046554919824",
+      quantity: 1,
+      propertySelections: [
+        { groupKey: "color", groupName: "颜色分类", optionId: "vlog", optionText: "Vlog套装" },
+        { groupKey: "plan", groupName: "套餐", optionId: "care-2", optionText: "随心换2年版" }
+      ]
+    }
+  };
+  const result = dom.window.eval(script);
+  process.stdout.write(JSON.stringify({ result, clickOrder, purchaseClicks }));
+  process.exit(0);
+}
+if (process.argv[4] === "purchase-unmarked-selection") {
+  const clickOrder = [];
+  let purchaseClicks = 0;
+  const vlog = dom.window.document.querySelector("[data-property-option='vlog']");
+  const care2 = dom.window.document.querySelector("[data-property-option='care-2']");
+  vlog.setAttribute("aria-checked", "false");
+  care2.setAttribute("aria-checked", "false");
+  vlog.addEventListener("click", () => clickOrder.push("vlog"));
+  care2.addEventListener("click", () => clickOrder.push("care-2"));
+  dom.window.document.querySelector("[data-buy-now]").addEventListener("click", () => purchaseClicks++);
+  const task = {
+    productId: "1046554919824",
+    quantity: 1,
+    propertySelections: [
+      { groupKey: "color", groupName: "颜色分类", optionId: "vlog", optionText: "Vlog套装" },
+      { groupKey: "plan", groupName: "套餐", optionId: "care-2", optionText: "随心换2年版" }
+    ]
+  };
+  const results = [];
+  for (let attempt = 0; attempt < 3; attempt++) {
+    dom.window.__scheduledOrderInput = { action: "beginPurchase", task };
+    results.push(dom.window.eval(script));
+  }
+  process.stdout.write(JSON.stringify({ results, clickOrder, purchaseClicks }));
+  process.exit(0);
+}
+if (process.argv[4] === "purchase-nested-campaign-action") {
+  let campaignClicks = 0;
+  let cartClicks = 0;
+  let disabledClicks = 0;
+  let floatingClicks = 0;
+  const main = dom.window.document.querySelector("[data-main-purchase]");
+  main.querySelector("[data-buy-now]").remove();
+
+  const cart = dom.window.document.createElement("div");
+  cart.className = "actionItem--CartFixture";
+  cart.innerHTML = "<span>加入购物车</span>";
+  cart.addEventListener("click", () => cartClicks++);
+
+  const campaign = dom.window.document.createElement("div");
+  campaign.className = "actionItem--CampaignFixture";
+  campaign.innerHTML = "<span>立即抢购 限时活动</span>";
+  campaign.addEventListener("click", () => campaignClicks++);
+
+  const disabled = dom.window.document.createElement("div");
+  disabled.className = "actionItem--DisabledFixture disabled--Fixture";
+  disabled.setAttribute("aria-disabled", "true");
+  disabled.innerHTML = "<span>立即购买</span>";
+  disabled.addEventListener("click", () => disabledClicks++);
+  main.append(cart, disabled, campaign);
+
+  const floating = dom.window.document.createElement("div");
+  floating.className = "actionItem--FloatingFixture";
+  floating.innerHTML = "<span>立即抢购</span>";
+  floating.addEventListener("click", () => floatingClicks++);
+  dom.window.document.querySelector("[data-floating-sku]").append(floating);
+
+  dom.window.__scheduledOrderInput = {
+    action: "beginPurchase",
+    task: {
+      productId: "1046554919824",
+      quantity: 1,
+      propertySelections: [
+        { groupKey: "color", groupName: "颜色分类", optionId: "vlog", optionText: "Vlog套装" },
+        { groupKey: "plan", groupName: "套餐", optionId: "care-2", optionText: "随心换2年版" }
+      ]
+    }
+  };
+  const result = dom.window.eval(script);
+  process.stdout.write(JSON.stringify({ result, campaignClicks, cartClicks, disabledClicks, floatingClicks }));
+  process.exit(0);
+}
 if (process.argv[4] === "purchase-disabled") {
   let optionClicks = 0;
   let purchaseClicks = 0;
@@ -178,6 +275,22 @@ if (process.argv[4] === "purchase-disabled") {
   };
   const result = dom.window.eval(script);
   process.stdout.write(JSON.stringify({ result, optionClicks, purchaseClicks, floatingClicks }));
+  process.exit(0);
+}
+if (process.argv[4] === "purchase-no-button") {
+  dom.window.__scheduledOrderInput = {
+    action: "beginPurchase",
+    task: {
+      productId: "1046554919824",
+      quantity: 1,
+      propertySelections: [
+        { groupKey: "颜色分类", groupName: "颜色分类", optionId: "standard", optionText: "标准套装" },
+        { groupKey: "套餐", groupName: "套餐", optionId: "official", optionText: "官方标配" }
+      ]
+    }
+  };
+  const result = dom.window.eval(script);
+  process.stdout.write(JSON.stringify({ result }));
   process.exit(0);
 }
 dom.window.__scheduledOrderInput = {};

@@ -9,7 +9,148 @@ namespace ScheduledOrderHelper.Tests.Scheduling;
 public sealed class OrderTaskCoordinatorTests
 {
     [Fact]
-    public async Task RunAsync_MissingStrictPrice_PersistsAndLogsSpecificRedactedReasonWithoutPurchase()
+    public async Task RunAsync_PurchasePageBecomesTransientShell_ReloadsProductBeforeRetry()
+    {
+        var now = new DateTimeOffset(2026, 8, 8, 2, 0, 0, TimeSpan.Zero);
+        var task = CreateDynamicTask(now);
+        var browser = new FakeBrowserSession(
+            [new SubmitResult(true, false, PageFailureKind.None, "accepted")],
+            [[], []])
+        {
+            DefaultProductState = DynamicProduct(disabled: false)
+        };
+        browser.PurchaseResults.Enqueue(PageResult<PurchaseStartResult>.Failure(
+            PageFailureKind.Navigation,
+            "商品页仍在加载。"));
+        browser.PurchaseResults.Enqueue(PageResult<PurchaseStartResult>.Success(
+            new PurchaseStartResult(true, task.SkuId, task.Quantity)
+            {
+                SelectedProperties = task.PropertySelections
+            }));
+        var notifications = new FakeNotificationService();
+        var directory = Directory.CreateTempSubdirectory("coordinator-tests-");
+        try
+        {
+            var repository = new JsonTaskRepository(Path.Combine(directory.FullName, "tasks.json"));
+            await repository.SaveAsync(task, CancellationToken.None);
+            var coordinator = new OrderTaskCoordinator(
+                repository,
+                browser,
+                new FakeClock(now),
+                new RetryPolicy(new Random(7)),
+                notifications);
+
+            var result = await coordinator.RunAsync(task.Id, CancellationToken.None);
+
+            Assert.Equal(OrderTaskStatus.TimedOut, result.Status);
+            Assert.Equal(0, notifications.UserActionCount);
+            Assert.Equal(2, browser.PurchaseCalls);
+            Assert.Equal(3, browser.NavigationHistory.Count(uri => uri.AbsoluteUri == task.ProductUrl));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task RunAsync_SelectionUpdateLag_RetriesPurchaseOnSameProductPage()
+    {
+        var now = new DateTimeOffset(2026, 8, 8, 2, 0, 0, TimeSpan.Zero);
+        var task = CreateDynamicTask(now);
+        var browser = new FakeBrowserSession(
+            [new SubmitResult(true, false, PageFailureKind.None, "accepted")],
+            [[], []])
+        {
+            DefaultProductState = DynamicProduct(disabled: false)
+        };
+        browser.PurchaseResults.Enqueue(PageResult<PurchaseStartResult>.Success(
+            new PurchaseStartResult(false, task.SkuId, task.Quantity)));
+        browser.PurchaseResults.Enqueue(PageResult<PurchaseStartResult>.Success(
+            new PurchaseStartResult(true, task.SkuId, task.Quantity)
+            {
+                SelectedProperties = task.PropertySelections
+            }));
+        var notifications = new FakeNotificationService();
+        var directory = Directory.CreateTempSubdirectory("coordinator-tests-");
+        try
+        {
+            var repository = new JsonTaskRepository(Path.Combine(directory.FullName, "tasks.json"));
+            await repository.SaveAsync(task, CancellationToken.None);
+            var coordinator = new OrderTaskCoordinator(
+                repository,
+                browser,
+                new FakeClock(now),
+                new RetryPolicy(new Random(7)),
+                notifications);
+
+            var result = await coordinator.RunAsync(task.Id, CancellationToken.None);
+
+            Assert.Equal(OrderTaskStatus.TimedOut, result.Status);
+            Assert.Equal(0, notifications.UserActionCount);
+            Assert.Equal(2, browser.PurchaseCalls);
+            Assert.Equal(2, browser.NavigationHistory.Count(uri => uri.AbsoluteUri == task.ProductUrl));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task RunAsync_ThreePurchaseWaits_ReloadsProductAndLogsReason()
+    {
+        var now = new DateTimeOffset(2026, 8, 8, 2, 0, 0, TimeSpan.Zero);
+        var task = CreateDynamicTask(now);
+        var browser = new FakeBrowserSession(
+            [new SubmitResult(true, false, PageFailureKind.None, "accepted")],
+            [[], []])
+        {
+            DefaultProductState = DynamicProduct(disabled: false)
+        };
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            browser.PurchaseResults.Enqueue(PageResult<PurchaseStartResult>.Success(
+                new PurchaseStartResult(false, task.SkuId, task.Quantity)
+                {
+                    WaitReason = "buyButtonUnavailable"
+                }));
+        }
+        browser.PurchaseResults.Enqueue(PageResult<PurchaseStartResult>.Success(
+            new PurchaseStartResult(true, task.SkuId, task.Quantity)
+            {
+                SelectedProperties = task.PropertySelections
+            }));
+        var diagnostics = new CapturingDiagnosticLogger();
+        var directory = Directory.CreateTempSubdirectory("coordinator-tests-");
+        try
+        {
+            var repository = new JsonTaskRepository(Path.Combine(directory.FullName, "tasks.json"));
+            await repository.SaveAsync(task, CancellationToken.None);
+            var coordinator = new OrderTaskCoordinator(
+                repository,
+                browser,
+                new FakeClock(now),
+                new RetryPolicy(new Random(7)),
+                new FakeNotificationService(),
+                diagnostics);
+
+            await coordinator.RunAsync(task.Id, CancellationToken.None);
+
+            Assert.Equal(4, browser.PurchaseCalls);
+            Assert.Equal(3, browser.NavigationHistory.Count(uri => uri.AbsoluteUri == task.ProductUrl));
+            Assert.Contains(diagnostics.Messages, message =>
+                message.Contains("buyButtonUnavailable", StringComparison.Ordinal) &&
+                message.Contains("samePageAttempt=3", StringComparison.Ordinal));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task RunAsync_MissingProductPagePrice_ContinuesToCheckoutAmountValidation()
     {
         var now = new DateTimeOffset(2026, 8, 8, 2, 0, 0, TimeSpan.Zero);
         var task = CreateDynamicTask(now);
@@ -23,7 +164,6 @@ public sealed class OrderTaskCoordinatorTests
         };
         var browser = new FakeBrowserSession([], [[]]) { DefaultProductState = product };
         var notifications = new FakeNotificationService();
-        var diagnostics = new CapturingDiagnosticLogger();
         var directory = Directory.CreateTempSubdirectory("coordinator-tests-");
         try
         {
@@ -34,20 +174,13 @@ public sealed class OrderTaskCoordinatorTests
                 browser,
                 new FakeClock(now),
                 new RetryPolicy(new Random(7)),
-                notifications,
-                diagnostics);
+                notifications);
 
             var result = await coordinator.RunAsync(task.Id, CancellationToken.None);
-            var persisted = await repository.LoadAsync(task.Id, CancellationToken.None);
-
-            Assert.Equal(OrderTaskStatus.NeedsUserAction, result.Status);
-            Assert.Contains("价格", persisted!.FailureReason);
-            Assert.Contains("价格", notifications.LastUserActionReason);
-            Assert.Contains(diagnostics.Messages, message =>
-                message.Contains("NeedsUserAction", StringComparison.Ordinal) &&
-                message.Contains("价格", StringComparison.Ordinal));
-            Assert.Equal(0, browser.PurchaseCalls);
-            Assert.Equal(0, browser.SubmitCalls);
+            Assert.Equal(OrderTaskStatus.TimedOut, result.Status);
+            Assert.Equal(0, notifications.UserActionCount);
+            Assert.Equal(1, browser.PurchaseCalls);
+            Assert.Equal(1, browser.SubmitCalls);
         }
         finally
         {
@@ -401,4 +534,5 @@ public sealed class OrderTaskCoordinatorTests
             return Task.CompletedTask;
         }
     }
+
 }

@@ -143,7 +143,7 @@ public sealed class OrderTaskCoordinator
                     continue;
                 }
 
-                var selection = ProductSelectionGuard.Evaluate(product.Data!, task, requirePrice: true);
+                var selection = ProductSelectionGuard.Evaluate(product.Data!, task, requirePrice: false);
                 if (selection.State == ProductSelectionState.SoldOut)
                 {
                     return await SoldOutAsync(task, cancellationToken);
@@ -160,29 +160,52 @@ public sealed class OrderTaskCoordinator
                     continue;
                 }
 
-                Transition(task, TaskEvent.SubmitRequested);
-                var purchase = await TryPageAsync(
-                    () => _browser.BeginPurchaseAsync(task, cancellationToken),
-                    "打开确认订单页失败",
-                    cancellationToken);
-                if (!purchase.Ok)
+                PageResult<PurchaseStartResult>? purchase = null;
+                var samePageAttempt = 0;
+                while (_clock.UtcNow < task.Deadline)
                 {
-                    Transition(task, TaskEvent.ExplicitFailure);
-                    await SaveAsync(task, cancellationToken);
-                    if (RequiresUser(purchase.Error!.Kind))
+                    Transition(task, TaskEvent.SubmitRequested);
+                    purchase = await TryPageAsync(
+                        () => _browser.BeginPurchaseAsync(task, cancellationToken),
+                        "打开确认订单页失败",
+                        cancellationToken);
+                    if (!purchase.Ok)
                     {
-                        return await NeedsUserActionAsync(task, purchase.Error.Message, cancellationToken);
+                        Transition(task, TaskEvent.ExplicitFailure);
+                        await SaveAsync(task, cancellationToken);
+                        if (RequiresUser(purchase.Error!.Kind))
+                        {
+                            return await NeedsUserActionAsync(task, purchase.Error.Message, cancellationToken);
+                        }
+
+                        await _clock.DelayAsync(_retryPolicy.ErrorDelay(0), cancellationToken);
+                        purchase = null;
+                        break;
                     }
 
-                    await _clock.DelayAsync(_retryPolicy.ErrorDelay(0), cancellationToken);
-                    continue;
-                }
+                    if (purchase.Data?.Clicked == true)
+                    {
+                        break;
+                    }
 
-                if (purchase.Data?.Clicked != true)
-                {
+                    samePageAttempt++;
+                    await LogPurchaseWaitAsync(
+                        task,
+                        purchase.Data?.WaitReason ?? "unspecified",
+                        samePageAttempt,
+                        cancellationToken);
                     Transition(task, TaskEvent.ExplicitFailure);
                     await SaveAsync(task, cancellationToken);
                     await _clock.DelayAsync(_retryPolicy.AvailabilityDelay(), cancellationToken);
+                    if (samePageAttempt >= 3)
+                    {
+                        purchase = null;
+                        break;
+                    }
+                }
+
+                if (purchase?.Data?.Clicked != true)
+                {
                     continue;
                 }
 
@@ -480,6 +503,25 @@ public sealed class OrderTaskCoordinator
         catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
             // Diagnostics must never change ordering behavior or task persistence.
+        }
+    }
+
+    private async Task LogPurchaseWaitAsync(
+        OrderTask task,
+        string reason,
+        int samePageAttempt,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _diagnostics.LogAsync(
+                "PurchaseWait",
+                $"Task {task.Id} reason={reason} samePageAttempt={samePageAttempt}",
+                cancellationToken);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Diagnostics must never change ordering behavior.
         }
     }
 

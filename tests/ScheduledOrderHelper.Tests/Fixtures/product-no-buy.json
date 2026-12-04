@@ -1,0 +1,16 @@
+{
+  "url": "https://detail.tmall.com/item.htm?id=1046554919824",
+  "title": "测试预约商品",
+  "priceText": "￥299.00",
+  "saleTimeText": "2026-08-08 10:00 开售",
+  "soldOutText": "",
+  "buyButtonCount": 0,
+  "skuOptions": [
+    {
+      "id": "sku-red",
+      "text": "红色",
+      "disabled": false,
+      "selected": true
+    }
+  ]
+}

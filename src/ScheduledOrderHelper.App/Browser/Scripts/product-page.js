@@ -36,15 +36,35 @@
     }
     return false;
   };
-  const buyButtonSelector = "button, [role='button'], [data-buy-now]";
+  const buyButtonSelector = "button, [role='button'], [data-buy-now], a, div, span";
   const quantityInputSelector = "[data-quantity], input[type='number'], input[name*='quantity'], input[name*='amount'], input[class*='countValue--']";
   const quantityControlSelector = `${quantityInputSelector}, [class*='quantityLine--'], [class*='quantityWrap--'], [class*='quantityInput--']`;
   const groupSelector = "[data-property-group], [data-prop-group], [class*='SkuItem--'], [class*='skuItem--'], [class*='PropertyItem'], [class*='propertyItem']";
   const optionSelector = "[data-property-option], [data-sku-id], [data-value], [role='radio'], [role='option'], [class*='valueItem--'], button";
-  const findBuyButtons = root => [...root.querySelectorAll(buyButtonSelector)]
-    .filter(isVisible)
-    .filter(element => !isFloatingRegion(element))
-    .filter(element => /^(立即购买|马上抢|立即抢购)$/.test(normalizeText(element.textContent)) || element.hasAttribute("data-buy-now"));
+  const purchaseActionPattern = /^(立即购买|马上抢|立即抢购|立即抢)(?:\s|$)/;
+  const isDisabledPurchaseAction = (element, root) => {
+    for (let current = element; current && current !== root.parentElement; current = current.parentElement) {
+      if (current.disabled === true ||
+          current.getAttribute("aria-disabled") === "true" ||
+          /disabled|sold.?out/i.test(String(current.className || ""))) {
+        return true;
+      }
+      if (current === root) break;
+    }
+    return false;
+  };
+  const findBuyButtons = root => {
+    const candidates = [...root.querySelectorAll(buyButtonSelector)]
+      .filter(isVisible)
+      .filter(element => !isFloatingRegion(element))
+      .filter(element => !isDisabledPurchaseAction(element, root))
+      .filter(element => element.closest(groupSelector) === null || element.hasAttribute("data-buy-now"))
+      .filter(element =>
+        purchaseActionPattern.test(normalizeText(element.textContent)) ||
+        element.hasAttribute("data-buy-now"));
+    return candidates.filter(candidate =>
+      !candidates.some(other => other !== candidate && candidate.contains(other)));
+  };
   const getPropertyGroupElements = root => [...root.querySelectorAll(groupSelector)]
     .filter(isVisible)
     .filter(element => !isFloatingRegion(element))
@@ -150,6 +170,25 @@
     const groups = getPropertyGroupElements(document).slice(0, 4).map(describeElement);
     return `购买元素=${semanticBuyElements.join(",") || "0"};属性组=${groups.join(",") || "0"};数量控件=${uniqueElements(quantityControlSelector).length};数量标签父级=${quantityLabels.join(",") || "0"};iframe=${document.querySelectorAll("iframe").length}`;
   };
+  const classifyEmptyPurchasePage = () => {
+    const url = new URL(window.location.href);
+    const pageText = normalizeText(document.body?.innerText || document.body?.textContent);
+    if (url.hostname === "login.taobao.com" ||
+        url.hostname.endsWith(".login.taobao.com") ||
+        url.hostname === "passport.taobao.com" ||
+        url.hostname.endsWith(".passport.taobao.com") ||
+        url.pathname.toLowerCase().includes("/havanaone/login/")) {
+      return { kind: "loginRequired", message: "淘宝登录已失效，请重新登录。" };
+    }
+    if (/访问过于频繁|安全验证|风险验证|滑块验证|验证码|账号存在风险/.test(pageText) ||
+        /punish|captcha|risk|secverify/i.test(`${url.hostname}${url.pathname}`)) {
+      return { kind: "riskControl", message: "淘宝页面要求完成安全或风控验证。" };
+    }
+    return {
+      kind: "navigation",
+      message: `商品页购买区域尚未加载完成（页面=${url.hostname}${url.pathname}；${mainPurchaseDiagnostics()}）。`
+    };
+  };
   const findMainPurchaseRegion = (requireBuyButton = false) => {
     if (!requireBuyButton) {
       const readableExplicit = uniqueElements("[data-main-purchase], [data-purchase-panel], [class*='PurchasePanel'], [class*='purchasePanel']")
@@ -165,6 +204,22 @@
           !readable.some(other => other !== candidate && candidate.contains(other)));
         if (mostSpecific.length === 1) return { ok: true, region: mostSpecific[0], message: "" };
         return { ok: false, region: null, message: "检测到多个商品主购买区域。" };
+      }
+
+      const identitySelector = "[data-title], h1, [class*='Title'], [class*='title'], [data-price], [class*='Price'], [class*='price']";
+      const quantityAnchors = findQuantitySignals(document)
+        .map(signal => {
+          for (let current = signal; current && current !== document.body; current = current.parentElement) {
+            if (isReadablePurchaseRegion(current) && current.querySelector(identitySelector) !== null) {
+              return current;
+            }
+          }
+          return null;
+        })
+        .filter(Boolean);
+      const uniqueQuantityAnchors = [...new Set(quantityAnchors)];
+      if (uniqueQuantityAnchors.length === 1) {
+        return { ok: true, region: uniqueQuantityAnchors[0], message: "" };
       }
     }
     const explicit = uniqueElements("[data-main-purchase], [data-purchase-panel], [class*='PurchasePanel'], [class*='purchasePanel']")
@@ -274,6 +329,14 @@
   try {
     const source = input?.fixture || collectDocument();
     if (source.contractError) {
+      const hasPurchaseSignals = getPropertyGroupElements(document).length > 0 ||
+        findQuantitySignals(document).length > 0 ||
+        findBuyButtons(document).length > 0 ||
+        document.querySelectorAll("iframe").length > 0;
+      if (!hasPurchaseSignals) {
+        const failure = classifyEmptyPurchasePage();
+        return { ok: false, data: null, error: failure };
+      }
       return { ok: false, data: null, error: { kind: "ambiguous", message: source.contractError } };
     }
     const url = new URL(source.url || window.location.href);
@@ -400,7 +463,7 @@
       const requestedProperties = Array.isArray(task.propertySelections) ? task.propertySelections : [];
       if (requestedProperties.length > 0) {
         const readPath = () => {
-          const main = findMainPurchaseRegion(true);
+          const main = findMainPurchaseRegion(false);
           if (!main.ok) return { ok: false, message: main.message };
           const grouped = collectPropertyGroups(main.region);
           if (!grouped.ok) return { ok: false, message: grouped.message };
@@ -425,6 +488,12 @@
           return failPath("无法唯一确认商品、属性路径和数量。");
         }
 
+        const selectionSignature = JSON.stringify({ productId, normalizedPath });
+        if (window.__scheduledOrderSelectionMemory?.signature !== selectionSignature) {
+          window.__scheduledOrderSelectionMemory = { signature: selectionSignature, clickedKeys: [] };
+        }
+        const selectionMemory = window.__scheduledOrderSelectionMemory;
+
         const selectedProperties = [];
         for (let index = 0; index < normalizedPath.length; index++) {
           const requested = normalizedPath[index];
@@ -447,30 +516,75 @@
                 clicked: false,
                 selectedSkuId: String(task.skuId || ""),
                 quantity,
-                selectedProperties
+                selectedProperties,
+                waitReason: "optionUnavailable"
               },
               error: null
             };
+          }
+          const selectionKey = `${index}\u0000${requested.groupKey}\u0000${requested.optionId}\u0000${requested.optionText}`;
+          if (!target.selected && selectionMemory.clickedKeys.includes(selectionKey)) {
+            selectedProperties.push(requested);
+            continue;
           }
           if (!target.selected) target.element.click();
 
           const verified = readPath();
           if (!verified.ok || verified.groups.length !== normalizedPath.length) {
-            return failPath(verified.message || "点击属性后无法重新确认主购买区域。");
+            return {
+              ok: true,
+              data: {
+                clicked: false,
+                selectedSkuId: String(task.skuId || ""),
+                quantity,
+                selectedProperties,
+                waitReason: "selectionUpdating"
+              },
+              error: null
+            };
           }
           const verifiedGroup = verified.groups[index];
           const verifiedTargets = verifiedGroup.options.filter(option =>
             option.id === requested.optionId && normalizeText(option.text) === requested.optionText && option.selected);
           if (normalizePropertyLabel(verifiedGroup.name) !== normalizePropertyLabel(requested.groupName) ||
-              verifiedTargets.length !== 1) {
+              verifiedTargets.length > 1) {
             return failPath("点击属性后页面没有唯一选中已确认选项。");
+          }
+          if (verifiedTargets.length === 0) {
+            if (!selectionMemory.clickedKeys.includes(selectionKey)) {
+              selectionMemory.clickedKeys.push(selectionKey);
+            }
+            return {
+              ok: true,
+              data: {
+                clicked: false,
+                selectedSkuId: String(task.skuId || ""),
+                quantity,
+                selectedProperties,
+                waitReason: "selectionUpdating"
+              },
+              error: null
+            };
           }
           selectedProperties.push(requested);
         }
 
         const finalSource = collectDocument();
-        if (finalSource.contractError || Number(finalSource.buyButtonCount) !== 1) {
+        if (finalSource.contractError || Number(finalSource.buyButtonCount) > 1) {
           return failPath(finalSource.contractError || "无法唯一确认主购买区域的立即购买按钮。");
+        }
+        if (Number(finalSource.buyButtonCount) === 0) {
+          return {
+            ok: true,
+            data: {
+              clicked: false,
+              selectedSkuId: String(task.skuId || ""),
+              quantity,
+              selectedProperties,
+              waitReason: "buyButtonUnavailable"
+            },
+            error: null
+          };
         }
         if (finalSource.quantityInput) {
           finalSource.quantityInput.value = String(quantity);
@@ -503,7 +617,7 @@
           !Number.isInteger(quantity) ||
           quantity < 1 ||
           soldOut ||
-          Number(source.buyButtonCount) !== 1 ||
+          Number(source.buyButtonCount) > 1 ||
           window.__scheduledOrderPurchaseConsumed === true) {
         return {
           ok: false,
@@ -513,6 +627,13 @@
       }
 
       const chosen = candidates[0];
+      if (Number(source.buyButtonCount) === 0) {
+        return {
+          ok: true,
+          data: { clicked: false, selectedSkuId: chosen.id, quantity, waitReason: "buyButtonUnavailable" },
+          error: null
+        };
+      }
       if (!chosen.selected && chosen.element) chosen.element.click();
       if (source.quantityInput) {
         source.quantityInput.value = String(quantity);
